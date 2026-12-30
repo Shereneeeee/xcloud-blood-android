@@ -2,9 +2,12 @@ package com.xcloudsuite.blood
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.view.WindowManager
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -12,7 +15,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
@@ -39,8 +41,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(AndroidBridge(this), "AndroidBridge")
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                if (consoleMessage != null) {
+                    Log.d("XCSWebView", "${consoleMessage.messageLevel()}: ${consoleMessage.message()} (${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})")
+                }
+                return super.onConsoleMessage(consoleMessage)
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                view?.tag = null
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (view != null && url != null && url.contains("xbox.com")) {
@@ -77,7 +91,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectExtensionSuite(view: WebView) {
-        if (view.tag == "xcs_loaded_" + view.url) return
+        val pageKey = "xcs_loaded_" + (view.url ?: "")
+        if (view.tag == pageKey) return
+        view.tag = pageKey
+
         val polyfill = """
             (function() {
               if (window.__xcsPolyfillLoaded) return;
@@ -86,6 +103,7 @@ class MainActivity : AppCompatActivity() {
               window.chrome = window.chrome || {};
               window.chrome.runtime = window.chrome.runtime || {
                 id: 'xcloud-suite-android',
+                lastError: null,
                 getURL: function(p) { return p; },
                 sendMessage: function(_m, cb) { if (typeof cb === 'function') cb({}); },
                 onMessage: { addListener: function() {}, removeListener: function() {} }
@@ -130,6 +148,8 @@ class MainActivity : AppCompatActivity() {
               };
             })();
         """.trimIndent()
+
+        // Inject langsung tanpa eval() agar tidak diblokir CSP unsafe-eval xbox.com
         view.evaluateJavascript(polyfill, null)
 
         val scripts = listOf(
@@ -142,12 +162,11 @@ class MainActivity : AppCompatActivity() {
         for (path in scripts) {
             try {
                 val js = readAssetText(path)
-                val quoted = JSONObject.quote(js)
-                view.evaluateJavascript("(function(){try{eval($quoted);}catch(e){console.error('XCS inject err $path:',e);}})();", null)
-            } catch (_: Exception) {
+                view.evaluateJavascript(js, null)
+            } catch (e: Exception) {
+                Log.e("XCSWebView", "Failed to inject $path", e)
             }
         }
-        view.tag = "xcs_loaded_" + view.url
     }
 
     private fun hideSystemBars() {
@@ -168,7 +187,7 @@ class MainActivity : AppCompatActivity() {
 
     inner class AndroidBridge(private val ctx: Context) {
         @JavascriptInterface
-        fun getAppVersion(): String = "5.3.1"
+        fun getAppVersion(): String = "5.3.2"
 
         @JavascriptInterface
         fun getRegionIp(): String = getSavedRegionIp()
