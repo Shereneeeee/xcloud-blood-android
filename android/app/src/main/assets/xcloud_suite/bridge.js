@@ -1465,6 +1465,10 @@
                 <span>Reset</span>
                 <button type="button" class="seg" id="btn-reset-safe">Default</button>
               </div>
+              <div class="mini-cell">
+                <span>UA HQ</span>
+                <button type="button" class="seg" id="btn-ua-profile">Tizen</button>
+              </div>
             </div>
           </div>
 
@@ -2047,6 +2051,19 @@
       const btn = q('#btn-reset-safe');
       if (btn) { btn.textContent = 'Reset!'; setTimeout(() => { if (btn) btn.textContent = 'Default'; }, 1000); }
     });
+    onTap(q('#btn-ua-profile'), async () => {
+      const nextUa = (currentConfig.uaSpoof === 'tizen' || currentConfig.uaSpoof === 'tizen7') ? 'edge' : 'tizen';
+      const nextPatch = {
+        uaSpoof: nextUa,
+        targetResolution: nextUa === 'tizen' ? '1080p' : currentConfig.targetResolution
+      };
+      await savePatch(nextPatch);
+      const btn = q('#btn-ua-profile');
+      if (btn) btn.textContent = nextUa === 'tizen' ? 'Tizen' : 'Edge';
+      if (window.AndroidBridge && typeof window.AndroidBridge.setUaMode === 'function') {
+        window.AndroidBridge.setUaMode(nextUa, true);
+      }
+    });
     q('#s-codec').addEventListener('change', (e) => savePatch({ codec: e.target.value }));
     q('#s-scaler').addEventListener('change', (e) => savePatch({ scalerMode: e.target.value, scalerEnabled: e.target.value !== 'off' }));
     q('#s-hudpos').addEventListener('change', (e) => savePatch({ hudPosition: e.target.value }));
@@ -2220,6 +2237,8 @@
     q('#sw-enabled').classList.toggle('on', Boolean(currentConfig.enabled));
     q('#sw-compact').classList.toggle('on', Boolean(currentConfig.compactHud));
     q('#sw-region').classList.toggle('on', Boolean(currentConfig.regionBypass));
+    const uaBtn = q('#btn-ua-profile');
+    if (uaBtn) uaBtn.textContent = (currentConfig.uaSpoof === 'tizen' || currentConfig.uaSpoof === 'tizen7') ? 'Tizen' : 'Edge';
 
     // Theme Cards
     shadowRoot.querySelectorAll('[data-theme-id]').forEach((b) => b.classList.toggle('active', b.dataset.themeId === currentConfig.uiTheme));

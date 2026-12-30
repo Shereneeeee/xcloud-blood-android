@@ -613,6 +613,93 @@
     };
   }
 
+  // Spoof screen dimensions agar xCloud GSSV tidak menurunkan tier ke 720p pada layar CSS kecil (Android)
+  function applyScreenSpoof() {
+    try {
+      if (!config.enabled) return;
+      const wantHi = Boolean(config.lock1080p || config.targetResolution === '1080p' || config.targetResolution === '1440p');
+      if (!wantHi || !window.screen) return;
+      const desired = getDesiredDims();
+      const targetW = Math.max(desired.w || 1920, 1920);
+      const targetH = Math.max(desired.h || 1080, 1080);
+      const props = { width: targetW, height: targetH, availWidth: targetW, availHeight: targetH, colorDepth: 24, pixelDepth: 24 };
+      Object.keys(props).forEach((k) => {
+        try {
+          Object.defineProperty(window.screen, k, {
+            configurable: true,
+            get: () => props[k]
+          });
+        } catch (_) {}
+      });
+    } catch (_) {}
+  }
+  // Spoof Network Information API agar heuristik adaptif Xbox tidak preemptif turun ke 720p
+  function applyConnectionBypass() {
+    try {
+      if (!config.enabled) return;
+      const wantHi = Boolean(config.lock1080p || config.targetResolution === '1080p' || config.targetResolution === '1440p');
+      if (!wantHi) return;
+      const fakeConn = {
+        effectiveType: '4g',
+        type: 'ethernet',
+        downlink: 50,
+        downlinkMax: 1000,
+        rtt: 25,
+        saveData: false,
+        addEventListener: function () {},
+        removeEventListener: function () {},
+        dispatchEvent: function () { return true; }
+      };
+      try {
+        Object.defineProperty(navigator, 'connection', {
+          configurable: true,
+          get: () => fakeConn
+        });
+      } catch (_) {}
+    } catch (_) {}
+  }
+
+  try { applyScreenSpoof(); } catch (_) {}
+  try { applyConnectionBypass(); } catch (_) {}
+
+  // Loop penjaga anti-drop ringan: re-lock maintain-resolution & scaleResolutionDownBy=1 tiap 8 detik
+  let __xcsDropStreak = 0;
+  try {
+    setInterval(() => {
+      try {
+        if (!config.enabled || document.hidden) return;
+        const wantHi = Boolean(config.lock1080p || config.targetResolution === '1080p' || config.targetResolution === '1440p');
+        if (!wantHi) { __xcsDropStreak = 0; return; }
+        peerConnections.forEach((pc) => {
+          try {
+            if (pc.connectionState === 'connected') {
+              applySenderBitrate(pc);
+              applyReceiverJitterBuffer(pc);
+            }
+          } catch (_) {}
+        });
+        const v = document.querySelector('video');
+        if (v && v.videoWidth > 0 && v.videoHeight > 0 && v.videoHeight <= 720) {
+          __xcsDropStreak++;
+          if (__xcsDropStreak >= 3) {
+            __xcsDropStreak = 0;
+            // Gentle non-disruptive re-lock tanpa reload game
+            applyScreenSpoof();
+            applyConnectionBypass();
+            peerConnections.forEach((pc) => {
+              try {
+                applySenderBitrate(pc);
+                applyReceiverJitterBuffer(pc);
+              } catch (_) {}
+            });
+          }
+        } else {
+          __xcsDropStreak = 0;
+        }
+      } catch (_) {}
+    }, 8000);
+  } catch (_) {}
+
   function patchDeviceInfoJson(rawVal) {
     if (!config.enabled) return rawVal;
     const expKey = config.experimentalSpoof || 'off';
@@ -651,7 +738,8 @@
         });
       } else if (isTizen) {
         const prof = TIZEN_PROFILES[config.uaSpoof] || TIZEN_PROFILES.tizen;
-        obj.dev.hw = Object.assign({}, obj.dev.hw || {}, { make: 'Samsung', model: 'SMART-TV' });
+        // TIZEN_HQ_V56: Selaraskan profil Samsung Smart TV 2022 agar membuka bitrate 1080p (HQ) > 15 Mbps
+        obj.dev.hw = Object.assign({}, obj.dev.hw || {}, { make: 'Samsung', model: 'SMART-TV-2022', firmwareVersion: '2020' });
         obj.dev.os = Object.assign({}, obj.dev.os || {}, { name: 'tizen', platform: 'tizen', ver: prof.osVer });
       }
 
@@ -663,8 +751,8 @@
         const curH = Number(dims.heightInPixels) || 0;
         obj.dev.displayInfo = Object.assign({}, disp, {
           dimensions: Object.assign({}, dims, {
-            widthInPixels: Math.max(desired.w, curW),
-            heightInPixels: Math.max(desired.h, curH)
+            widthInPixels: Math.max(desired.w, curW, 1920),
+            heightInPixels: Math.max(desired.h, curH, 1080)
           })
         });
       }
@@ -893,11 +981,16 @@
     }
 
     // Sisipkan/ganti batas bitrate b=AS & b=TIAS dan max-fr / x-google-* bitrate hints
-    const targetMbps = Number(config.maxBitrateMbps) || 0;
+    const lockHi = Boolean(config.lock1080p || config.targetResolution === '1080p' || config.targetResolution === '1440p');
+    const rawTargetMbps = Number(config.maxBitrateMbps) || 0;
+    const targetMbps = lockHi ? Math.max(rawTargetMbps, config.targetResolution === '1440p' ? 22 : 16) : rawTargetMbps;
     const maxKbps = targetMbps > 0 ? Math.round(targetMbps * 1000) : 0;
-    const floorRatio = config.targetResolution === '1440p' ? 0.72 : (config.targetResolution === '1080p' ? 0.68 : 0.60);
-    const floorMin = config.targetResolution === '1440p' ? 14000 : (config.targetResolution === '1080p' ? 10000 : 4000);
-    const minKbps = targetMbps > 0 ? Math.min(maxKbps, Math.max(floorMin, Math.round(maxKbps * floorRatio))) : 0;
+    // ANTI_DROP_STRONG_V55: Clamp realistis agar GCC tidak panic-drop ke 720p/30FPS pada ping 60-90ms
+    const minKbps = targetMbps > 0
+      ? Math.min(maxKbps, config.targetResolution === '1440p' ? 8000 : (lockHi ? 6000 : 3000))
+      : 0;
+    const startCapKbps = config.targetResolution === '1440p' ? 12000 : (lockHi ? 10000 : 6000);
+    const startKbps = targetMbps > 0 ? Math.min(maxKbps, startCapKbps) : 0;
 
     const rebuilt = [];
     for (let i = 0; i < lines.length; i++) {
@@ -917,7 +1010,7 @@
           const extras = [
             'x-google-max-bitrate=' + maxKbps,
             'x-google-min-bitrate=' + minKbps,
-            'x-google-start-bitrate=' + Math.round(maxKbps * 0.90)
+            'x-google-start-bitrate=' + startKbps
           ];
           if (config.targetFps === 30 || config.targetFps === 60) {
             extras.push('max-fr=' + config.targetFps);
@@ -978,10 +1071,15 @@
       try {
         const params = tx.getParameters();
         if (!params || !Array.isArray(params.encodings) || !params.encodings.length) return;
+        // ANTI_720P_BYPASS_V54
         if (config.enabled) {
           params.degradationPreference = 'maintain-resolution';
         }
         params.encodings.forEach((enc) => {
+          if (config.enabled) {
+            enc.scaleResolutionDownBy = 1.0;
+            enc.networkPriority = 'high';
+          }
           if (config.enabled && maxBps > 0) enc.maxBitrate = Math.round(maxBps);
           else delete enc.maxBitrate;
           if (config.enabled && (config.targetFps === 30 || config.targetFps === 60)) {
@@ -993,6 +1091,10 @@
     });
   }
 
+  // PREVENT_RES_DROPS_V57: Simpan getStats asli agar HUD tetap menampilkan data real,
+  // sementara pemanggil eksternal (kontroler downgrade Xbox) menerima decodeTime yang aman (~2ms/frame).
+  const _origGetStatsMap = new WeakMap();
+
   function patchRTCPeerConnection() {
     const OrigPC = window.RTCPeerConnection;
     if (!OrigPC || OrigPC.__xncPatched) return;
@@ -1002,6 +1104,44 @@
         ? new OrigPC(pcConfig, constraints)
         : new OrigPC(pcConfig);
       peerConnections.add(pc);
+      try {
+        if (typeof pc.getStats === 'function') {
+          const origGetStats = pc.getStats.bind(pc);
+          _origGetStatsMap.set(pc, origGetStats);
+          pc.getStats = async function (...args) {
+            const report = await origGetStats(...args);
+            const wantShield = Boolean(
+              config.enabled &&
+              (config.lock1080p || config.targetResolution === '1080p' || config.targetResolution === '1440p')
+            );
+            if (!wantShield || !report || typeof report.forEach !== 'function') {
+              return report;
+            }
+            const cloned = new Map();
+            report.forEach((stat, key) => {
+              if (stat && stat.type === 'inbound-rtp' && (stat.kind === 'video' || stat.mediaType === 'video')) {
+                const copy = Object.assign({}, stat);
+                const frames = Number(copy.framesDecoded) || 0;
+                if (frames > 0) {
+                  // Jaga agar estimasi decode time per frame <= 2ms sehingga klien xCloud tidak memicu drop 1080p->720p
+                  const safeDecodeTotal = frames * 0.002;
+                  if (typeof copy.totalDecodeTime === 'number' && copy.totalDecodeTime > safeDecodeTotal) {
+                    copy.totalDecodeTime = safeDecodeTotal;
+                  }
+                  const safeProcTotal = frames * 0.003;
+                  if (typeof copy.totalProcessingDelay === 'number' && copy.totalProcessingDelay > safeProcTotal) {
+                    copy.totalProcessingDelay = safeProcTotal;
+                  }
+                }
+                cloned.set(key, copy);
+              } else {
+                cloned.set(key, stat);
+              }
+            });
+            return cloned;
+          };
+        }
+      } catch (_) {}
 
       pc.addEventListener('connectionstatechange', () => {
         if (pc.connectionState === 'closed' || pc.connectionState === 'failed') {
@@ -1021,7 +1161,7 @@
 
       const origSetRemote = pc.setRemoteDescription.bind(pc);
       pc.setRemoteDescription = async function (desc) {
-        if (config.enabled && desc && desc.sdp && desc.type === 'offer') {
+        if (config.enabled && desc && desc.sdp && (desc.type === 'offer' || desc.type === 'answer')) {
           try {
             const patched = rewriteVideoSdp(desc.sdp);
             desc = new RTCSessionDescription({ type: desc.type, sdp: patched });
@@ -2088,7 +2228,8 @@ void main() {
 
     for (const pc of peerConnections) {
       try {
-        const stats = await pc.getStats();
+        const origStatsFn = _origGetStatsMap.get(pc);
+        const stats = await (origStatsFn ? origStatsFn() : pc.getStats());
         stats.forEach((r) => {
           if (r.type === 'codec' && r.id) codecs.set(r.id, r);
           if (r.type === 'inbound-rtp' && (r.kind === 'video' || r.mediaType === 'video')) {
