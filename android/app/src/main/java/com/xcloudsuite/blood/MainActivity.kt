@@ -1,123 +1,23 @@
 package com.xcloudsuite.blood
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
-import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
-
-    private val chromePolyfillJs = """
-        (function(){
-          if (window.__XCS_WEBVIEW_POLYFILL__) return;
-          window.__XCS_WEBVIEW_POLYFILL__ = true;
-          const PREFIX = '__xcs_store_';
-          const storageListeners = [];
-          const msgListeners = [];
-          function readKey(k) {
-            try {
-              const raw = localStorage.getItem(PREFIX + k);
-              return raw ? JSON.parse(raw) : undefined;
-            } catch (_) { return undefined; }
-          }
-          function writeObj(obj) {
-            const changes = {};
-            Object.keys(obj || {}).forEach(function(k) {
-              const oldVal = readKey(k);
-              const newVal = obj[k];
-              try { localStorage.setItem(PREFIX + k, JSON.stringify(newVal)); } catch (_) {}
-              changes[k] = { oldValue: oldVal, newValue: newVal };
-            });
-            storageListeners.forEach(function(fn) {
-              try { fn(changes, 'local'); } catch (_) {}
-            });
-          }
-          window.chrome = window.chrome || {};
-          window.chrome.runtime = window.chrome.runtime || {
-            lastError: null,
-            id: 'xcloud-suite-apk',
-            getURL: function(p) { return p || ''; },
-            onMessage: { addListener: function(fn) { msgListeners.push(fn); } },
-            sendMessage: function(msg, cb) {
-              let resp = undefined;
-              msgListeners.forEach(function(fn) {
-                try { fn(msg, {}, function(r){ resp = r; }); } catch (_) {}
-              });
-              if (typeof cb === 'function') cb(resp);
-              return Promise.resolve(resp);
-            }
-          };
-          window.chrome.storage = window.chrome.storage || {
-            local: {
-              get: function(keys, cb) {
-                const out = {};
-                if (typeof keys === 'string') {
-                  const v = readKey(keys);
-                  if (v !== undefined) out[keys] = v;
-                } else if (Array.isArray(keys)) {
-                  keys.forEach(function(k) {
-                    const v = readKey(k);
-                    if (v !== undefined) out[k] = v;
-                  });
-                } else if (keys && typeof keys === 'object') {
-                  Object.keys(keys).forEach(function(k) {
-                    const v = readKey(k);
-                    out[k] = v !== undefined ? v : keys[k];
-                  });
-                }
-                if (typeof cb === 'function') cb(out);
-                return Promise.resolve(out);
-              },
-              set: function(obj, cb) {
-                writeObj(obj);
-                if (typeof cb === 'function') cb();
-                return Promise.resolve();
-              },
-              remove: function(keys, cb) {
-                const arr = Array.isArray(keys) ? keys : [keys];
-                arr.forEach(function(k) { try { localStorage.removeItem(PREFIX + k); } catch (_) {} });
-                if (typeof cb === 'function') cb();
-                return Promise.resolve();
-              }
-            },
-            onChanged: {
-              addListener: function(fn) { storageListeners.push(fn); }
-            }
-          };
-        })();
-    """.trimIndent()
-
-    private fun readAsset(name: String): String {
-        return try {
-            assets.open("xcloud_suite/$name").bufferedReader().use { it.readText() }
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    private fun injectExtensionSuite(view: WebView) {
-        view.evaluateJavascript(chromePolyfillJs, null)
-        val scripts = listOf(
-            "defaults.js",
-            "gamepad-emulator.js",
-            "inject.js",
-            "bridge.js",
-            "overlay.js"
-        )
-        for (file in scripts) {
-            val code = readAsset(file)
-            if (code.isNotEmpty()) {
-                view.evaluateJavascript(code, null)
-            }
-        }
-    }
+    private val prefsName = "xcloud_suite_prefs"
+    private val keyRegionIp = "region_ip"
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -127,9 +27,6 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this)
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
-
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -137,11 +34,11 @@ class MainActivity : AppCompatActivity() {
             mediaPlaybackRequiresUserGesture = false
             cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            userAgentString =
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         }
 
+        webView.addJavascriptInterface(AndroidBridge(this), "AndroidBridge")
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -153,7 +50,104 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(webView)
-        webView.loadUrl("https://www.xbox.com/play")
+        loadXboxWithSavedRegion()
+    }
+
+    private fun getSavedRegionIp(): String {
+        val prefs = getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        return prefs.getString(keyRegionIp, "") ?: ""
+    }
+
+    private fun loadXboxWithSavedRegion() {
+        val ip = getSavedRegionIp().trim()
+        val headers = mutableMapOf<String, String>()
+        if (ip.matches(Regex("^(?:\\d{1,3}\\.){3}\\d{1,3}$"))) {
+            headers["X-Forwarded-For"] = ip
+            headers["X-Real-IP"] = ip
+        }
+        if (headers.isNotEmpty()) {
+            webView.loadUrl("https://www.xbox.com/play", headers)
+        } else {
+            webView.loadUrl("https://www.xbox.com/play")
+        }
+    }
+
+    private fun readAssetText(path: String): String {
+        return assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+
+    private fun injectExtensionSuite(view: WebView) {
+        if (view.tag == "xcs_loaded_" + view.url) return
+        val polyfill = """
+            (function() {
+              if (window.__xcsPolyfillLoaded) return;
+              window.__xcsPolyfillLoaded = true;
+              const prefix = '__xcs_store_';
+              window.chrome = window.chrome || {};
+              window.chrome.runtime = window.chrome.runtime || {
+                id: 'xcloud-suite-android',
+                getURL: function(p) { return p; },
+                sendMessage: function(_m, cb) { if (typeof cb === 'function') cb({}); },
+                onMessage: { addListener: function() {}, removeListener: function() {} }
+              };
+              window.chrome.storage = window.chrome.storage || {
+                local: {
+                  get: function(keys, cb) {
+                    const out = {};
+                    const arr = Array.isArray(keys) ? keys : (typeof keys === 'string' ? [keys] : Object.keys(keys || {}));
+                    if (!arr.length && keys == null) {
+                      for (let i = 0; i < localStorage.length; i++) {
+                        const k = localStorage.key(i);
+                        if (k && k.indexOf(prefix) === 0) {
+                          try { out[k.slice(prefix.length)] = JSON.parse(localStorage.getItem(k)); } catch (_) {}
+                        }
+                      }
+                    } else {
+                      arr.forEach(function(k) {
+                        const raw = localStorage.getItem(prefix + k);
+                        if (raw != null) { try { out[k] = JSON.parse(raw); } catch (_) { out[k] = raw; } }
+                        else if (keys && typeof keys === 'object' && !Array.isArray(keys) && k in keys) out[k] = keys[k];
+                      });
+                    }
+                    if (typeof cb === 'function') { cb(out); return; }
+                    return Promise.resolve(out);
+                  },
+                  set: function(items, cb) {
+                    Object.keys(items || {}).forEach(function(k) {
+                      try { localStorage.setItem(prefix + k, JSON.stringify(items[k])); } catch (_) {}
+                    });
+                    if (typeof cb === 'function') { cb(); return; }
+                    return Promise.resolve();
+                  },
+                  remove: function(keys, cb) {
+                    const arr = Array.isArray(keys) ? keys : [keys];
+                    arr.forEach(function(k) { try { localStorage.removeItem(prefix + k); } catch (_) {} });
+                    if (typeof cb === 'function') { cb(); return; }
+                    return Promise.resolve();
+                  }
+                },
+                onChanged: { addListener: function() {}, removeListener: function() {} }
+              };
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(polyfill, null)
+
+        val scripts = listOf(
+            "xcloud_suite/defaults.js",
+            "xcloud_suite/gamepad-emulator.js",
+            "xcloud_suite/inject.js",
+            "xcloud_suite/bridge.js",
+            "xcloud_suite/overlay.js"
+        )
+        for (path in scripts) {
+            try {
+                val js = readAssetText(path)
+                val quoted = JSONObject.quote(js)
+                view.evaluateJavascript("(function(){try{eval($quoted);}catch(e){console.error('XCS inject err $path:',e);}})();", null)
+            } catch (_: Exception) {
+            }
+        }
+        view.tag = "xcs_loaded_" + view.url
     }
 
     private fun hideSystemBars() {
@@ -170,5 +164,41 @@ class MainActivity : AppCompatActivity() {
 
     override fun onBackPressed() {
         if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
+    }
+
+    inner class AndroidBridge(private val ctx: Context) {
+        @JavascriptInterface
+        fun getAppVersion(): String = "5.3.1"
+
+        @JavascriptInterface
+        fun getRegionIp(): String = getSavedRegionIp()
+
+        @JavascriptInterface
+        fun setRegionIp(ip: String) {
+            val clean = ip.trim()
+            val prefs = ctx.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+            prefs.edit().putString(keyRegionIp, clean).apply()
+        }
+
+        @JavascriptInterface
+        fun reloadWithRegion(ip: String) {
+            setRegionIp(ip)
+            runOnUiThread {
+                Toast.makeText(
+                    ctx,
+                    if (ip.isNotBlank()) "Reload Region Bypass: $ip" else "Reload tanpa Region Bypass",
+                    Toast.LENGTH_SHORT
+                ).show()
+                webView.tag = null
+                loadXboxWithSavedRegion()
+            }
+        }
+
+        @JavascriptInterface
+        fun showToast(msg: String) {
+            runOnUiThread {
+                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }

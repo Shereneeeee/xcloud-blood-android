@@ -20,28 +20,23 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Accept Android SDK Licenses & Install Build Tools
+      - name: Accept Android SDK Licenses
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.7"
 
       - name: Build Debug APK
         working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon
 
-      - name: Publish APK to GitHub Release
+      - name: Publish Debug APK to Release (latest)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
-          if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest "$APK" --clobber
-          else
-            gh release create latest "$APK" --title "xCloud Suite Blood v5.2.0" --notes "Debug APK built via GitHub Actions"
-          fi
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "xCloud Suite Blood v5.3.1" --notes "Auto-built APK with Region Bypass X-Forwarded-For + Reverse/Undo feature"
+          gh release edit latest --title "xCloud Suite Blood v5.3.1"
+          gh release upload latest "$APK" --clobber

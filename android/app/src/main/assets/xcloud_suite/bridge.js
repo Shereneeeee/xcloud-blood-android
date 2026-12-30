@@ -162,12 +162,75 @@
     try { window.postMessage(Object.assign({ source: MSG_SOURCE_BRIDGE, type }, payload || {}), '*'); } catch (_) {}
   }
 
-  async function savePatch(patch) {
+  const REVERSE_HISTORY_KEY = '__xcs_rollback_v1';
+  const BRIDGE_REGION_IPS = Object.freeze({
+    sg: '13.76.0.10',
+    jp: '13.78.0.10',
+    kr: '52.231.0.10',
+    us: '104.40.0.10',
+    uk: '51.140.0.10',
+    au: '13.70.0.10',
+    br: '191.232.0.10'
+  });
+
+  function pushRollbackSnapshot(cfg) {
+    try {
+      const raw = window.localStorage && window.localStorage.getItem(REVERSE_HISTORY_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      const arr = Array.isArray(list) ? list : [];
+      arr.push({ ts: Date.now(), cfg: Object.assign({}, cfg) });
+      while (arr.length > 15) arr.shift();
+      window.localStorage.setItem(REVERSE_HISTORY_KEY, JSON.stringify(arr));
+    } catch (_) {}
+  }
+
+  function getActiveRegionIp(cfg) {
+    if (!cfg || !cfg.regionBypass) return '';
+    const custom = String(cfg.customRegionIp || '').trim();
+    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(custom)) return custom;
+    return BRIDGE_REGION_IPS[cfg.regionPreset] || BRIDGE_REGION_IPS.sg;
+  }
+
+  function syncAndroidRegion(cfg) {
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.setRegionIp === 'function') {
+        window.AndroidBridge.setRegionIp(getActiveRegionIp(cfg));
+      }
+    } catch (_) {}
+  }
+
+  async function reverseLastChange() {
+    try {
+      const raw = window.localStorage && window.localStorage.getItem(REVERSE_HISTORY_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list) || !list.length) return false;
+      const last = list.pop();
+      window.localStorage.setItem(REVERSE_HISTORY_KEY, JSON.stringify(list));
+      if (!last || !last.cfg) return false;
+      currentConfig = mergeConfig(last.cfg);
+      postToInject('CONFIG_UPDATE', { config: currentConfig });
+      syncAndroidRegion(currentConfig);
+      syncUi();
+      try { await chrome.storage.local.set({ [STORAGE_KEY]: currentConfig }); } catch (_) {}
+      if (window.AndroidBridge && typeof window.AndroidBridge.showToast === 'function') {
+        window.AndroidBridge.showToast('Reverse: pengaturan dikembalikan');
+      }
+      return true;
+    } catch (_) { return false; }
+  }
+
+  async function savePatch(patch, skipHistory) {
+    if (!skipHistory) pushRollbackSnapshot(currentConfig);
     if (Object.prototype.hasOwnProperty.call(patch, 'showHud')) {
       hudDismissedSession = !patch.showHud;
     }
     currentConfig = mergeConfig(Object.assign({}, currentConfig, patch));
     postToInject('CONFIG_UPDATE', { config: currentConfig });
+    if (Object.prototype.hasOwnProperty.call(patch, 'regionBypass') ||
+        Object.prototype.hasOwnProperty.call(patch, 'regionPreset') ||
+        Object.prototype.hasOwnProperty.call(patch, 'customRegionIp')) {
+      syncAndroidRegion(currentConfig);
+    }
     syncUi();
     try { await chrome.storage.local.set({ [STORAGE_KEY]: currentConfig }); } catch (_) {}
   }
@@ -1394,6 +1457,14 @@
                 <span>Getar UI</span>
                 <button type="button" class="sw" id="sw-haptic" aria-label="Haptic UI"></button>
               </div>
+              <div class="mini-cell">
+                <span>Reverse</span>
+                <button type="button" class="seg" id="btn-reverse">Undo</button>
+              </div>
+              <div class="mini-cell">
+                <span>Reset</span>
+                <button type="button" class="seg" id="btn-reset-safe">Default</button>
+              </div>
             </div>
           </div>
 
@@ -1958,6 +2029,24 @@
       const b = q('#btn-retry-gl');
       if (b) { b.textContent = 'Sent!'; setTimeout(() => { if (b) b.textContent = 'Retry WebGL'; }, 900); }
     });
+    onTap(q('#btn-reverse'), async () => {
+      const ok = await reverseLastChange();
+      const btn = q('#btn-reverse');
+      if (btn) {
+        btn.textContent = ok ? 'Reverted!' : 'Empty';
+        setTimeout(() => { if (btn) btn.textContent = 'Undo'; }, 1000);
+      }
+    });
+    onTap(q('#btn-reset-safe'), async () => {
+      pushRollbackSnapshot(currentConfig);
+      currentConfig = mergeConfig(DEFAULT_CONFIG);
+      postToInject('CONFIG_UPDATE', { config: currentConfig });
+      syncAndroidRegion(currentConfig);
+      syncUi();
+      try { await chrome.storage.local.set({ [STORAGE_KEY]: currentConfig }); } catch (_) {}
+      const btn = q('#btn-reset-safe');
+      if (btn) { btn.textContent = 'Reset!'; setTimeout(() => { if (btn) btn.textContent = 'Default'; }, 1000); }
+    });
     q('#s-codec').addEventListener('change', (e) => savePatch({ codec: e.target.value }));
     q('#s-scaler').addEventListener('change', (e) => savePatch({ scalerMode: e.target.value, scalerEnabled: e.target.value !== 'off' }));
     q('#s-hudpos').addEventListener('change', (e) => savePatch({ hudPosition: e.target.value }));
@@ -1978,7 +2067,13 @@
     onTap(q('#sw-awake'),   () => savePatch({ keepAwake: !currentConfig.keepAwake }));
     onTap(q('#sw-enabled'), () => savePatch({ enabled: !currentConfig.enabled }));
     onTap(q('#sw-compact'), () => savePatch({ compactHud: !currentConfig.compactHud }));
-    onTap(q('#sw-region'),  () => savePatch({ regionBypass: !currentConfig.regionBypass }));
+    onTap(q('#sw-region'), async () => {
+      const nextVal = !currentConfig.regionBypass;
+      await savePatch({ regionBypass: nextVal });
+      if (window.AndroidBridge && typeof window.AndroidBridge.reloadWithRegion === 'function') {
+        window.AndroidBridge.reloadWithRegion(getActiveRegionIp(currentConfig));
+      }
+    });
 
     // Lightweight rAF-throttled interactive spotlight for live themes (only when sheet is open)
     let spotRaf = 0;

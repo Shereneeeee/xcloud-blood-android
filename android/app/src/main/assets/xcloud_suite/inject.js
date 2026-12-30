@@ -675,8 +675,25 @@
     }
   }
 
+  const INJECT_REGION_IPS = Object.freeze({
+    sg: '13.76.0.10',
+    jp: '13.78.0.10',
+    kr: '52.231.0.10',
+    us: '104.40.0.10',
+    uk: '51.140.0.10',
+    au: '13.70.0.10',
+    br: '191.232.0.10'
+  });
+
+  function getBypassRegionIp() {
+    if (!config.enabled || !config.regionBypass) return '';
+    const custom = String(config.customRegionIp || '').trim();
+    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(custom)) return custom;
+    return INJECT_REGION_IPS[config.regionPreset] || INJECT_REGION_IPS.sg;
+  }
+
   function isXboxGssvUrl(urlStr) {
-    return /gssv-play-prod|xboxlive\.com|gamepass\.com/i.test(String(urlStr || ''));
+    return /gssv-play-prod|xboxlive\.com|gamepass\.com|xbox\.com/i.test(String(urlStr || ''));
   }
 
   if (typeof window.fetch === 'function') {
@@ -688,13 +705,23 @@
         let finalInput = input;
         let finalInit = init;
 
-        // 1) Patch header x-ms-device-info (Tizen & 1080p/1440p)
-        if (isXboxGssvUrl(urlStr) && (config.experimentalSpoof !== 'off' || config.uaSpoof === 'tizen' || config.uaSpoof === 'tizen7' || config.lock1080p || config.targetResolution === '1080p' || config.targetResolution === '1440p')) {
+        // 1) Patch headers x-ms-device-info (Tizen & 1080p/1440p) + X-Forwarded-For (Region Bypass)
+        const bypassIp = getBypassRegionIp();
+        const needDevInfo = (config.experimentalSpoof !== 'off' || config.uaSpoof === 'tizen' || config.uaSpoof === 'tizen7' || config.lock1080p || config.targetResolution === '1080p' || config.targetResolution === '1440p');
+        if (isXboxGssvUrl(urlStr) && (needDevInfo || bypassIp)) {
           const baseHeaders = init && init.headers
             ? new Headers(init.headers)
-            : (typeof Request !== 'undefined' && input instanceof Request ? new Headers(input.headers) : null);
-          if (baseHeaders && baseHeaders.has('x-ms-device-info')) {
+            : (typeof Request !== 'undefined' && input instanceof Request ? new Headers(input.headers) : new Headers());
+          let modified = false;
+          if (needDevInfo && baseHeaders.has('x-ms-device-info')) {
             baseHeaders.set('x-ms-device-info', patchDeviceInfoJson(baseHeaders.get('x-ms-device-info')));
+            modified = true;
+          }
+          if (bypassIp && !baseHeaders.has('x-forwarded-for')) {
+            baseHeaders.set('x-forwarded-for', bypassIp);
+            modified = true;
+          }
+          if (modified) {
             if (typeof Request !== 'undefined' && input instanceof Request) {
               finalInput = new Request(input, Object.assign({}, init || {}, { headers: baseHeaders }));
               finalInit = undefined;
@@ -736,6 +763,8 @@
     const origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
     XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
       if (config.enabled && String(name).toLowerCase() === 'x-ms-device-info') {
+        const bpIp = getBypassRegionIp();
+        if (bpIp) { try { origSetHeader.call(this, 'x-forwarded-for', bpIp); } catch (_) {} }
         return origSetHeader.call(this, name, patchDeviceInfoJson(String(value)));
       }
       return origSetHeader.call(this, name, value);
