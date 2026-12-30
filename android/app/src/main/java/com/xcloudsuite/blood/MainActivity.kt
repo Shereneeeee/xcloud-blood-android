@@ -116,7 +116,8 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(12), dp(6), dp(12), dp(6))
             background = buildPillDrawable(isLogin = false)
-            alpha = 0.62f
+            alpha = 1.0f
+            visibility = View.GONE
             setOnClickListener { showCookieEditorDialog() }
         }
         val lp = FrameLayout.LayoutParams(
@@ -159,9 +160,12 @@ class MainActivity : AppCompatActivity() {
     private fun updateCookieButtonState(url: String?) {
         runOnUiThread {
             val onLogin = isLoginPageUrl(url)
-            cookieBtn.text = if (onLogin) "Cookie Login" else "Cookie"
-            cookieBtn.alpha = if (onLogin) 1.0f else 0.45f
-            cookieBtn.background = buildPillDrawable(isLogin = onLogin)
+            cookieBtn.visibility = if (onLogin) View.VISIBLE else View.GONE
+            if (onLogin) {
+                cookieBtn.text = "Cookie Login"
+                cookieBtn.alpha = 1.0f
+                cookieBtn.background = buildPillDrawable(isLogin = true)
+            }
         }
     }
 
@@ -603,7 +607,7 @@ class MainActivity : AppCompatActivity() {
 
     inner class AndroidBridge(private val ctx: Context) {
         @JavascriptInterface
-        fun getAppVersion(): String = "5.8.0"
+        fun getAppVersion(): String = "5.9.0"
 
         @JavascriptInterface
         fun getUaMode(): String = getSavedUaMode()

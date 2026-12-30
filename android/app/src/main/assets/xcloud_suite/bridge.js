@@ -1113,9 +1113,10 @@
       .tsw { width: 16px; height: 16px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.25); flex-shrink: 0; }
 
       /* Bottom Tab Navigation Bar */
+      /* INTEGRATED_PAD_CREDITS_V59 */
       .tabbar {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(5, 1fr);
         border-top: 1px solid var(--line);
         background: var(--sheet);
         padding: 6px 8px max(8px, env(safe-area-inset-bottom));
@@ -1476,9 +1477,9 @@
             <div class="lbl">Aksi Cepat</div>
             <div class="tiles">
               <button type="button" class="tile" id="t-perf">${ICON.bolt}<span>Boost</span></button>
-              <button type="button" class="tile" id="t-zen">${ICON.eyeOff}<span>Fokus</span></button>
+              <button type="button" class="tile" id="t-stabil">${ICON.shield || ICON.bolt}<span>Stabil</span></button>
               <button type="button" class="tile" id="t-hud">${ICON.chart}<span>Stats</span></button>
-              <button type="button" class="tile" id="t-mute">${ICON.mute}<span>Suara</span></button>
+              <button type="button" class="tile" id="t-pad-jump">${ICON.pad || ICON.play}<span>Pad</span></button>
             </div>
 
             <div class="slider-card">
@@ -1601,6 +1602,100 @@
           </div>
         </div>
 
+        
+        <!-- TAB PAD: INTEGRATED CONTROLLER STUDIO -->
+        <div class="view" data-view="pad">
+          <div class="lbl">Virtual Controller · Handheld Pro v5.0</div>
+          <div class="group">
+            <div class="row">
+              <div>Aktifkan Touch Controller</div>
+              <button type="button" class="sw" id="sw-pad-enable" aria-label="Aktifkan Controller"></button>
+            </div>
+            <div class="row">
+              <div>Mode Edit Layout (Geser Tombol)</div>
+              <button type="button" class="seg" id="btn-pad-edit">Edit Layout</button>
+            </div>
+            <div class="row">
+              <div>Getaran / Haptics</div>
+              <button type="button" class="sw" id="sw-pad-vib" aria-label="Getaran Controller"></button>
+            </div>
+          </div>
+
+          <div class="slider-card">
+            <div class="slider-top">
+              <span>Transparansi Tombol</span>
+              <span class="slider-val" id="v-pad-op">85%</span>
+            </div>
+            <input type="range" class="rng" id="r-pad-op" min="25" max="100" step="5" value="85" />
+          </div>
+
+          <div class="slider-card">
+            <div class="slider-top">
+              <span>Skala Ukuran Tombol</span>
+              <span class="slider-val" id="v-pad-sc">100%</span>
+            </div>
+            <input type="range" class="rng" id="r-pad-sc" min="70" max="135" step="5" value="100" />
+          </div>
+
+          <div class="mini-grid">
+            <div class="mini-cell">
+              <span>Preset</span>
+              <button type="button" class="seg" id="btn-pad-reset">Reset Pro</button>
+            </div>
+            <div class="mini-cell">
+              <span>Status</span>
+              <span id="pad-status-lbl" style="font-weight:600;font-size:11px;opacity:.85">Siap</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB CREDITS: INTEGRATED EXTENSION INFO & CREDITS -->
+        <div class="view" data-view="credits">
+          <div class="lbl">xCloud Suite Unified · v5.9.0</div>
+          <div class="group">
+            <div class="row">
+              <div>Platform Aktif</div>
+              <span id="cred-platform" style="font-weight:600;font-size:11px;opacity:.9">Browser / WebView</span>
+            </div>
+            <div class="row">
+              <div>Profil UA Aktif</div>
+              <span id="cred-ua" style="font-weight:600;font-size:11px;opacity:.9">Tizen 7.0 HQ</span>
+            </div>
+            <div class="row">
+              <div>Engine Proteksi</div>
+              <span style="font-weight:600;font-size:11px;opacity:.9">Anti-Drop v5.9 · RCAS</span>
+            </div>
+          </div>
+
+          <div class="lbl">Fitur Terintegrasi</div>
+          <div class="group" style="font-size:11.5px;line-height:1.55;opacity:.9;padding:10px 12px;">
+            <div>• 12 Tema UI + Live Interactive Background</div>
+            <div>• Top-Shoulder Handheld Pro v5.0 Controller</div>
+            <div>• Anti-60FPS Stutter Jitter Guard (≥28ms floor)</div>
+            <div>• Prevent Resolution Drops (decode-time shield)</div>
+            <div>• Region Bypass (X-Forwarded-For) + Reverse/Undo</div>
+            <div>• Native Cookie Editor (JSON / Netscape / Header)</div>
+          </div>
+
+          <div class="lbl">Credits &amp; Komunitas</div>
+          <div class="group" style="font-size:11.5px;line-height:1.55;opacity:.9;padding:10px 12px;">
+            <div>• <b>xCloud Suite Unified</b> — Dikembangkan bersama untuk Android &amp; MV3</div>
+            <div>• Inspirasi teknis <i>1080p HQ Tizen</i> &amp; <i>Prevent Resolution Drops</i> dari komunitas <b>Better xCloud (redphx)</b></div>
+            <div>• Kompatibilitas format cookie mengikuti standar <b>Cookie-Editor</b></div>
+          </div>
+
+          <div class="mini-grid">
+            <div class="mini-cell">
+              <span>Akun</span>
+              <button type="button" class="seg" id="btn-cred-cookie">Cookie Editor</button>
+            </div>
+            <div class="mini-cell">
+              <span>Versi</span>
+              <span id="cred-ver" style="font-weight:600;font-size:11px;opacity:.85">v5.9.0</span>
+            </div>
+          </div>
+        </div>
+
         <!-- TAB 3: MORE -->
         <div class="view" data-view="more">
           <div class="lbl">Tema Tampilan</div>
@@ -1656,6 +1751,8 @@
       <div class="tabbar" role="tablist">
         <button type="button" class="tab active" data-tab="play">${ICON.play}<span>Play</span></button>
         <button type="button" class="tab" data-tab="video">${ICON.video}<span>Video</span></button>
+        <button type="button" class="tab" data-tab="pad">${ICON.pad || ICON.play}<span>Pad</span></button>
+        <button type="button" class="tab" data-tab="credits">${ICON.info || ICON.more}<span>Info</span></button>
         <button type="button" class="tab" data-tab="more">${ICON.more}<span>Lainnya</span></button>
       </div>
       </div>
@@ -1978,7 +2075,7 @@
 
     // Bottom Tabs
     shadowRoot.querySelectorAll('.tab').forEach((btn) => {
-      onTap(btn, () => { activeTab = btn.dataset.tab; syncUi(); });
+      onTap(btn, () => { activeTab = btn.dataset.tab; if (activeTab === 'pad' || activeTab === 'credits') { try { syncPadTabUi(); } catch (_) {} } syncUi(); });
     });
 
     // 1-Tap Profiles
@@ -1991,9 +2088,109 @@
 
     // Icon Tiles
     onTap(q('#t-perf'), () => savePatch({ performanceBoost: !currentConfig.performanceBoost }));
-    onTap(q('#t-zen'),  () => savePatch({ zenMode: !currentConfig.zenMode }));
+    onTap(q('#t-stabil'), async () => {
+      await savePatch({
+        targetResolution: '1080p',
+        lock1080p: true,
+        maxBitrateMbps: 18,
+        targetFps: 60,
+        jitterBufferMode: 'balanced',
+        anti1Fps: true,
+        performanceBoost: true
+      });
+      const btn = q('#t-stabil');
+      const sp = btn && btn.querySelector('span');
+      if (sp) { sp.textContent = 'Aktif!'; setTimeout(() => { sp.textContent = 'Stabil'; }, 1200); }
+    });
     onTap(q('#t-hud'),  () => savePatch({ showHud: !currentConfig.showHud }));
-    onTap(q('#t-mute'), () => savePatch({ muteAudio: !currentConfig.muteAudio }));
+    onTap(q('#t-pad-jump'), () => {
+      activeTab = 'pad';
+      syncUi();
+      syncPadTabUi();
+    });
+
+    // Helper integrasi Controller Studio (tab Pad) & Credits (tab Info)
+    const PAD_STORE_KEY = 'xcc_config_v1';
+    async function loadPadCfg() {
+      try {
+        const res = await chrome.storage.local.get(PAD_STORE_KEY);
+        return (res && res[PAD_STORE_KEY] && typeof res[PAD_STORE_KEY] === 'object') ? res[PAD_STORE_KEY] : {};
+      } catch (_) { return {}; }
+    }
+    async function patchPadCfg(p) {
+      const cur = await loadPadCfg();
+      const next = Object.assign({}, cur, p);
+      try { await chrome.storage.local.set({ [PAD_STORE_KEY]: next }); } catch (_) {}
+      try { window.postMessage({ source: 'xcloud-controller-bridge', type: 'XCC_CONFIG_UPDATE', config: next }, '*'); } catch (_) {}
+      syncPadTabUi(next);
+    }
+    async function syncPadTabUi(preloaded) {
+      const c = preloaded || await loadPadCfg();
+      const en = c.enabled !== false;
+      const vib = c.vibration !== false;
+      const op = Math.round((typeof c.opacity === 'number' ? c.opacity : 0.85) * 100);
+      const sc = Math.round((typeof c.scale === 'number' ? c.scale : 1.0) * 100);
+      const swEn = q('#sw-pad-enable');
+      if (swEn) swEn.classList.toggle('on', en);
+      const swVib = q('#sw-pad-vib');
+      if (swVib) swVib.classList.toggle('on', vib);
+      const rOp = q('#r-pad-op'), vOp = q('#v-pad-op');
+      if (rOp) rOp.value = String(op);
+      if (vOp) vOp.textContent = `${op}%`;
+      const rSc = q('#r-pad-sc'), vSc = q('#v-pad-sc');
+      if (rSc) rSc.value = String(sc);
+      if (vSc) vSc.textContent = `${sc}%`;
+      const lbl = q('#pad-status-lbl');
+      if (lbl) lbl.textContent = en ? 'Aktif' : 'Nonaktif';
+
+      // Sync Credits tab metadata
+      const cp = q('#cred-platform');
+      if (cp) cp.textContent = window.AndroidBridge ? 'Android APK (WebView)' : 'Chrome / Edge MV3';
+      const cu = q('#cred-ua');
+      if (cu) cu.textContent = (currentConfig.uaSpoof === 'tizen' || currentConfig.uaSpoof === 'tizen7') ? 'Tizen 7.0 HQ' : 'Desktop Edge';
+    }
+    syncPadTabUi();
+
+    onTap(q('#sw-pad-enable'), async () => {
+      const cur = await loadPadCfg();
+      await patchPadCfg({ enabled: !(cur.enabled !== false) });
+    });
+    onTap(q('#sw-pad-vib'), async () => {
+      const cur = await loadPadCfg();
+      await patchPadCfg({ vibration: !(cur.vibration !== false) });
+    });
+    onTap(q('#btn-pad-edit'), () => {
+      try { window.postMessage({ source: 'xcloud-controller-bridge', type: 'XCC_TOGGLE_EDIT' }, '*'); } catch (_) {}
+      const btn = q('#btn-pad-edit');
+      if (btn) { btn.textContent = 'Toggled'; setTimeout(() => { btn.textContent = 'Edit Layout'; }, 900); }
+    });
+    onTap(q('#btn-pad-reset'), async () => {
+      try {
+        await chrome.storage.local.remove(PAD_STORE_KEY);
+        window.postMessage({ source: 'xcloud-controller-bridge', type: 'XCC_RESET_LAYOUT' }, '*');
+      } catch (_) {}
+      syncPadTabUi({});
+      const btn = q('#btn-pad-reset');
+      if (btn) { btn.textContent = 'Reset!'; setTimeout(() => { btn.textContent = 'Reset Pro'; }, 900); }
+    });
+    const rPadOp = q('#r-pad-op');
+    if (rPadOp) {
+      rPadOp.addEventListener('input', () => { const v = Number(rPadOp.value)||85; const vo = q('#v-pad-op'); if (vo) vo.textContent = `${v}%`; });
+      rPadOp.addEventListener('change', () => patchPadCfg({ opacity: (Number(rPadOp.value)||85)/100 }));
+    }
+    const rPadSc = q('#r-pad-sc');
+    if (rPadSc) {
+      rPadSc.addEventListener('input', () => { const v = Number(rPadSc.value)||100; const vs = q('#v-pad-sc'); if (vs) vs.textContent = `${v}%`; });
+      rPadSc.addEventListener('change', () => patchPadCfg({ scale: (Number(rPadSc.value)||100)/100 }));
+    }
+    onTap(q('#btn-cred-cookie'), () => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.openCookieEditor === 'function') {
+        window.AndroidBridge.openCookieEditor();
+      } else {
+        const b = q('#btn-cred-cookie');
+        if (b) { b.textContent = 'APK Only'; setTimeout(() => { b.textContent = 'Cookie Editor'; }, 1000); }
+      }
+    });
 
     // Sliders
     const rBr = q('#r-br');

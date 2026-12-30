@@ -688,6 +688,7 @@
             applyConnectionBypass();
             peerConnections.forEach((pc) => {
               try {
+                _lastSenderKeyMap.delete(pc);
                 applySenderBitrate(pc);
                 applyReceiverJitterBuffer(pc);
               } catch (_) {}
@@ -1029,10 +1030,11 @@
     return rebuilt.join(eol);
   }
 
+  // FIX_60FPS_SMOOTH_V59: Floor >= 28ms agar frame 60 FPS (16.67ms) tidak kelaparan buffer & menyebabkan packet loss/stutter
   function getJitterTargetSeconds(mode) {
-    if (mode === 'low_latency') return 0.01;
-    if (mode === 'balanced') return 0.035;
-    if (mode === 'stable') return 0.08;
+    if (mode === 'low_latency') return 0.028;
+    if (mode === 'balanced') return 0.045;
+    if (mode === 'stable') return 0.085;
     return null;
   }
 
@@ -1058,7 +1060,12 @@
     } catch (_) {}
   }
 
+  const _lastSenderKeyMap = new WeakMap();
   function applySenderBitrate(pc) {
+    if (!pc) return;
+    const _sk = `${config.enabled}|${config.maxBitrateMbps}|${config.targetFps}|${config.targetResolution}`;
+    if (_lastSenderKeyMap.get(pc) === _sk) return;
+    _lastSenderKeyMap.set(pc, _sk);
     if (!pc || typeof pc.getSenders !== 'function') return;
     const rawMbps = Number(config.maxBitrateMbps) || 0;
     const maxBps = adaptiveCapBps > 0 && rawMbps > 0
@@ -1117,18 +1124,28 @@
             if (!wantShield || !report || typeof report.forEach !== 'function') {
               return report;
             }
+            let needsClamp = false;
+            report.forEach((stat) => {
+              if (stat && stat.type === 'inbound-rtp' && (stat.kind === 'video' || stat.mediaType === 'video')) {
+                const f = Number(stat.framesDecoded) || 0;
+                if (f > 0 && ((typeof stat.totalDecodeTime === 'number' && stat.totalDecodeTime > f * 0.006) ||
+                              (typeof stat.totalProcessingDelay === 'number' && stat.totalProcessingDelay > f * 0.008))) {
+                  needsClamp = true;
+                }
+              }
+            });
+            if (!needsClamp) return report;
             const cloned = new Map();
             report.forEach((stat, key) => {
               if (stat && stat.type === 'inbound-rtp' && (stat.kind === 'video' || stat.mediaType === 'video')) {
                 const copy = Object.assign({}, stat);
                 const frames = Number(copy.framesDecoded) || 0;
                 if (frames > 0) {
-                  // Jaga agar estimasi decode time per frame <= 2ms sehingga klien xCloud tidak memicu drop 1080p->720p
-                  const safeDecodeTotal = frames * 0.002;
+                  const safeDecodeTotal = frames * 0.003;
                   if (typeof copy.totalDecodeTime === 'number' && copy.totalDecodeTime > safeDecodeTotal) {
                     copy.totalDecodeTime = safeDecodeTotal;
                   }
-                  const safeProcTotal = frames * 0.003;
+                  const safeProcTotal = frames * 0.004;
                   if (typeof copy.totalProcessingDelay === 'number' && copy.totalProcessingDelay > safeProcTotal) {
                     copy.totalProcessingDelay = safeProcTotal;
                   }
