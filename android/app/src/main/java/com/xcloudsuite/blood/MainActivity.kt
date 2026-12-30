@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
+import android.util.Base64
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -37,6 +38,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
@@ -628,7 +632,7 @@ class MainActivity : AppCompatActivity() {
 
     inner class AndroidBridge(private val ctx: Context) {
         @JavascriptInterface
-        fun getAppVersion(): String = "6.0.0"
+        fun getAppVersion(): String = "6.0.1"
 
         @JavascriptInterface
         fun getUaMode(): String = getSavedUaMode()
@@ -648,6 +652,74 @@ class MainActivity : AppCompatActivity() {
                 if (reload) {
                     webView.tag = null
                     loadXboxWithSavedRegion()
+                }
+            }
+        }
+
+
+        @JavascriptInterface
+        fun fetchGitHubCard(username: String) {
+            val safeUser = username.replace(Regex("[^a-zA-Z0-9-]"), "").ifEmpty { "Shereneeeee" }
+            thread(start = true) {
+                try {
+                    fun httpGetText(urlStr: String): String {
+                        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                            requestMethod = "GET"
+                            connectTimeout = 8000
+                            readTimeout = 8000
+                            setRequestProperty("Accept", "application/vnd.github+json")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.0.1")
+                        }
+                        try {
+                            if (conn.responseCode in 200..299) {
+                                return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                            }
+                            throw RuntimeException("HTTP ${conn.responseCode}")
+                        } finally {
+                            conn.disconnect()
+                        }
+                    }
+
+                    fun httpGetDataUrl(urlStr: String): String? {
+                        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                            requestMethod = "GET"
+                            connectTimeout = 8000
+                            readTimeout = 8000
+                            instanceFollowRedirects = true
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.0.1")
+                        }
+                        return try {
+                            if (conn.responseCode in 200..299) {
+                                val bytes = conn.inputStream.use { it.readBytes() }
+                                val mime = conn.contentType?.substringBefore(";")?.ifBlank { "image/png" } ?: "image/png"
+                                "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                            } else null
+                        } catch (_: Exception) {
+                            null
+                        } finally {
+                            conn.disconnect()
+                        }
+                    }
+
+                    val userJson = JSONObject(httpGetText("https://api.github.com/users/$safeUser"))
+                    val reposJson = try {
+                        JSONArray(httpGetText("https://api.github.com/users/$safeUser/repos?sort=updated&per_page=4"))
+                    } catch (_: Exception) {
+                        JSONArray()
+                    }
+                    val avUrl = userJson.optString("avatar_url", "")
+                    if (avUrl.isNotBlank()) {
+                        val dataUrl = httpGetDataUrl(avUrl)
+                        if (!dataUrl.isNullOrBlank()) userJson.put("avatar_data_url", dataUrl)
+                    }
+                    val payload = JSONObject().put("user", userJson).put("repos", reposJson).toString()
+                    runOnUiThread {
+                        webView.evaluateJavascript("window.__xcsOnGhData && window.__xcsOnGhData($payload);", null)
+                    }
+                } catch (_: Exception) {
+                    runOnUiThread {
+                        webView.evaluateJavascript("window.__xcsOnGhData && window.__xcsOnGhData(null);", null)
+                    }
                 }
             }
         }

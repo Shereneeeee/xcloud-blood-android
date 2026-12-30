@@ -1727,13 +1727,13 @@
         <div class="view" data-view="credits">
           <div class="group" id="gh-card-root" style="padding:14px;display:flex;flex-direction:column;gap:12px;">
             <div style="display:flex;align-items:center;gap:12px;">
-              <img id="gh-avatar" src="https://github.com/Shereneeeee.png" alt="Shereneeeee" style="width:58px;height:58px;border-radius:50%;object-fit:cover;border:2px solid var(--acc);background:#1b1f27;flex-shrink:0;" />
+              <img id="gh-avatar" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Crect width='64' height='64' fill='%231b1f27'/%3E%3Ctext x='50%25' y='55%25' fill='%2394a3b8' font-size='24' font-family='sans-serif' text-anchor='middle' dominant-baseline='middle'%3ES%3C/text%3E%3C/svg%3E" alt="Shereneeeee" style="width:58px;height:58px;border-radius:50%;object-fit:cover;border:2px solid var(--acc);background:#1b1f27;flex-shrink:0;" />
               <div style="min-width:0;flex:1;">
                 <div id="gh-name" style="font-size:15px;font-weight:700;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Shereneeeee</div>
                 <div id="gh-login" style="font-size:11.5px;color:var(--acc);font-weight:600;">@Shereneeeee</div>
                 <div id="gh-meta" style="font-size:11px;opacity:.7;margin-top:2px;">Memuat profil GitHub...</div>
               </div>
-              <button type="button" class="seg" id="gh-refresh" style="flex-shrink:0;">Refresh</button>
+              <button type="button" class="seg" id="gh-refresh" style="flex-shrink:0;width:auto;min-width:0;padding:6px 14px;">Refresh</button>
             </div>
             <div id="gh-bio" style="font-size:12px;line-height:1.45;opacity:.88;"></div>
             <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;">
@@ -1751,8 +1751,7 @@
               </div>
             </div>
             <div id="gh-repo-list" style="display:flex;flex-direction:column;gap:6px;"></div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;opacity:.7;padding-top:4px;border-top:1px solid var(--line);">
-              <span id="gh-updated">Auto-sync: 60d</span>
+            <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:11px;padding-top:6px;border-top:1px solid var(--line);">
               <a href="https://github.com/Shereneeeee" target="_blank" rel="noopener noreferrer" style="color:var(--acc);font-weight:600;text-decoration:none;">github.com/Shereneeeee ↗</a>
             </div>
           </div>
@@ -2203,7 +2202,7 @@
     function renderGhCard(user, repos, updatedAt) {
       if (!user) return;
       const av = q('#gh-avatar');
-      if (av && user.avatar_url) av.src = user.avatar_url;
+      if (av && (user.avatar_data_url || user.avatar_url)) av.src = user.avatar_data_url || user.avatar_url;
       const nm = q('#gh-name'); if (nm) nm.textContent = user.name || user.login || 'Shereneeeee';
       const lg = q('#gh-login'); if (lg) lg.textContent = '@' + (user.login || 'Shereneeeee');
       const metaParts = [];
@@ -2244,9 +2243,26 @@
       const up = q('#gh-updated');
       if (up && updatedAt) {
         const dt = new Date(updatedAt);
-        up.textContent = 'Sync: ' + dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' · Auto 60d';
+        up.textContent = '';
       }
     }
+
+    window.__xcsOnGhData = function (payload) {
+      const btn = q('#gh-refresh');
+      if (btn) btn.textContent = 'Refresh';
+      try {
+        if (!payload || !payload.user) {
+          const mt = q('#gh-meta');
+          if (mt && mt.textContent.includes('Memuat')) mt.textContent = 'Offline — gagal memuat GitHub API';
+          return;
+        }
+        const user = payload.user;
+        const repos = Array.isArray(payload.repos) ? payload.repos : [];
+        const ts = Date.now();
+        try { localStorage.setItem(GH_CACHE_KEY, JSON.stringify({ user, repos, ts })); } catch (_) {}
+        renderGhCard(user, repos, ts);
+      } catch (_) {}
+    };
 
     async function fetchGhProfile(force) {
       try {
@@ -2261,6 +2277,13 @@
       } catch (_) {}
       const btn = q('#gh-refresh');
       if (btn) btn.textContent = '...';
+      // Di Android APK, gunakan native Kotlin HttpURLConnection agar lolos CSP connect-src & img-src xbox.com
+      if (window.AndroidBridge && typeof window.AndroidBridge.fetchGitHubCard === 'function') {
+        try {
+          window.AndroidBridge.fetchGitHubCard('Shereneeeee');
+          return;
+        } catch (_) {}
+      }
       try {
         const [uRes, rRes] = await Promise.all([
           fetch('https://api.github.com/users/Shereneeeee', { cache: 'no-store' }),
@@ -2269,15 +2292,12 @@
         if (uRes.ok) {
           const user = await uRes.json();
           const repos = rRes.ok ? await rRes.json() : [];
-          const ts = Date.now();
-          try { localStorage.setItem(GH_CACHE_KEY, JSON.stringify({ user, repos, ts })); } catch (_) {}
-          renderGhCard(user, repos, ts);
+          window.__xcsOnGhData({ user, repos });
+        } else {
+          window.__xcsOnGhData(null);
         }
       } catch (_) {
-        const mt = q('#gh-meta');
-        if (mt && mt.textContent.includes('Memuat')) mt.textContent = 'Offline — gagal memuat GitHub API';
-      } finally {
-        if (btn) btn.textContent = 'Refresh';
+        window.__xcsOnGhData(null);
       }
     }
 
