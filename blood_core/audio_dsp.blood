@@ -1,0 +1,21 @@
+// xCloud Suite — Blood Audio Dynamics Profile (starter blueprint)
+
+pub struct CompressorParams {
+  pub threshold_db: i32,
+  pub ratio_x10: u32,
+  pub gain_pct: u32
+}
+
+pub enum AudioMode {
+  Normal,
+  Night,
+  Boost
+}
+
+pub fn profile_for(mode: AudioMode) -> CompressorParams {
+  match mode {
+    AudioMode.Normal => CompressorParams { threshold_db: 0, ratio_x10: 10, gain_pct: 100 },
+    AudioMode.Night  => CompressorParams { threshold_db: -28, ratio_x10: 80, gain_pct: 122 },
+    AudioMode.Boost  => CompressorParams { threshold_db: -16, ratio_x10: 40, gain_pct: 130 }
+  }
+}

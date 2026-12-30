@@ -1,0 +1,753 @@
+/* ============================================================================
+ * xCloud Suite v2.2.0 — 6 Completely Distinct UI Theme Presets
+ * Setiap preset berbeda 100%: latar, tipografi, radius, border, bayangan, & aksen
+ *   1. obsidian      → Obsidian Studio (Dark Pro / Specular Hairline)
+ *   2. studio_light  → Porcelain Light (Apple/macOS Daylight Clean)
+ *   3. cyber_brutal  → Tokyo Brutalist (Neo-Brutalism Hard Edge / Acid Yellow)
+ *   4. vapor_synth   → Synthwave Outrun (Retro 80s Violet + Dual Neon)
+ *   5. retro_dos     → CRT Terminal (Phosphor Monospace Wireframe)
+ *   6. warm_nord     → Warm Espresso (Cozy Editorial Serif & Copper)
+ * ============================================================================ */
+
+/* ---- THEME SWITCHER BAR (always visible under .mod-tabs) ---- */
+.xcs-theme-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--obs-chrome, #0e0e11);
+  flex-shrink: 0;
+}
+
+.xcs-theme-lbl {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--obs-ink-3, #8c8c96);
+  white-space: nowrap;
+}
+
+.xcs-theme-swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.xcs-swatch {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.xcs-swatch:hover {
+  transform: scale(1.12);
+}
+
+.xcs-swatch.active {
+  transform: scale(1.12);
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+
+.xcs-swatch[data-ui-theme="obsidian"]     { background: linear-gradient(135deg, #09090b 52%, #22c55e 52%); }
+.xcs-swatch[data-ui-theme="studio_light"] { background: linear-gradient(135deg, #f4f4f6 52%, #2563eb 52%); border-color: rgba(17, 24, 39, 0.22); }
+.xcs-swatch[data-ui-theme="cyber_brutal"] { background: linear-gradient(135deg, #ffe600 52%, #121212 52%); border-radius: 3px; }
+.xcs-swatch[data-ui-theme="vapor_synth"]  { background: linear-gradient(135deg, #ec4899 50%, #22d3ee 50%); }
+.xcs-swatch[data-ui-theme="retro_dos"]    { background: linear-gradient(135deg, #040d07 52%, #33ff66 52%); border-radius: 2px; }
+.xcs-swatch[data-ui-theme="warm_nord"]    { background: linear-gradient(135deg, #261e1b 52%, #e07a5f 52%); }
+.xcs-swatch[data-ui-theme="crimson_oled"]   { background: linear-gradient(135deg, #000000 52%, #ff2d55 52%); }
+.xcs-swatch[data-ui-theme="emerald_forest"] { background: linear-gradient(135deg, #0b1612 52%, #4ade80 52%); }
+.xcs-swatch[data-ui-theme="amber_noir"]     { background: linear-gradient(135deg, #14100b 52%, #f59e0b 52%); }
+.xcs-swatch[data-ui-theme="arctic_frost"]   { background: linear-gradient(135deg, #0d1520 52%, #38bdf8 52%); }
+.xcs-swatch[data-ui-theme="blueprint_cad"]  { background: linear-gradient(135deg, #0b2a52 52%, #e0f2fe 52%); border-radius: 0px; }
+.xcs-swatch[data-ui-theme="sakura_paper"]   { background: linear-gradient(135deg, #fdf6f0 52%, #e11d48 52%); border-color: #f472b6; }
+
+/* ============================================================================
+ * 2. PORCELAIN LIGHT — Daylight Apple / macOS Clean (100% Light Mode)
+ * ============================================================================ */
+body[data-theme="studio_light"] {
+  background: #f2f3f5 !important;
+  color: #111827 !important;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif !important;
+}
+body[data-theme="studio_light"] .head,
+body[data-theme="studio_light"] .mod-tabs,
+body[data-theme="studio_light"] .xcs-theme-bar,
+body[data-theme="studio_light"] .foot {
+  background: #ffffff !important;
+  border-color: #e5e7eb !important;
+  color: #4b5563 !important;
+}
+body[data-theme="studio_light"] .xcs-theme-lbl { color: #6b7280 !important; }
+body[data-theme="studio_light"] .xcs-swatch.active {
+  border-color: #111827 !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25) !important;
+}
+body[data-theme="studio_light"] .title,
+body[data-theme="studio_light"] .accent,
+body[data-theme="studio_light"] .xcs-acc-sum {
+  color: #111827 !important;
+}
+body[data-theme="studio_light"] .subtitle,
+body[data-theme="studio_light"] .card-title,
+body[data-theme="studio_light"] .section-title,
+body[data-theme="studio_light"] .mod-tab {
+  color: #6b7280 !important;
+}
+body[data-theme="studio_light"] .ver {
+  background: #eff6ff !important;
+  border-color: #bfdbfe !important;
+  color: #1d4ed8 !important;
+}
+body[data-theme="studio_light"] .mod-tab.active {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.12) !important;
+}
+body[data-theme="studio_light"] .scroll-area {
+  background: #f2f3f5 !important;
+}
+body[data-theme="studio_light"] .card,
+body[data-theme="studio_light"] .ctrl-card,
+body[data-theme="studio_light"] .perf-card,
+body[data-theme="studio_light"] .xcs-acc {
+  background: #ffffff !important;
+  border: 1px solid #e5e7eb !important;
+  border-radius: 14px !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
+}
+body[data-theme="studio_light"] .xcs-acc-body {
+  background: #f8fafc !important;
+  border-top: 1px solid #e5e7eb !important;
+}
+body[data-theme="studio_light"] .xcs-acc-body .card,
+body[data-theme="studio_light"] .xcs-acc-body .ctrl-card {
+  background: #ffffff !important;
+  border: 1px solid #e5e7eb !important;
+}
+body[data-theme="studio_light"] .row,
+body[data-theme="studio_light"] .check-row {
+  color: #1f2937 !important;
+  border-top-color: #f1f5f9 !important;
+}
+body[data-theme="studio_light"] .row select,
+body[data-theme="studio_light"] .row input[type="text"],
+body[data-theme="studio_light"] .field select,
+body[data-theme="studio_light"] .kbm-select {
+  background-color: #f9fafb !important;
+  border-color: #d1d5db !important;
+  color: #111827 !important;
+}
+body[data-theme="studio_light"] .pill,
+body[data-theme="studio_light"] .seg-btn {
+  background: #f3f4f6 !important;
+  border-color: #e5e7eb !important;
+  color: #4b5563 !important;
+}
+body[data-theme="studio_light"] .pill.on,
+body[data-theme="studio_light"] .seg-btn.active {
+  background: #2563eb !important;
+  border-color: #1d4ed8 !important;
+  color: #ffffff !important;
+}
+body[data-theme="studio_light"] .check-row input[type="checkbox"],
+body[data-theme="studio_light"] .ctrl-switch,
+body[data-theme="studio_light"] .xnc-slider {
+  background: #d1d5db !important;
+  border-color: #cbd5e1 !important;
+}
+body[data-theme="studio_light"] .check-row input[type="checkbox"]:checked,
+body[data-theme="studio_light"] .toggle-row input:checked + .ctrl-switch,
+body[data-theme="studio_light"] .xnc-switch input:checked + .xnc-slider {
+  background: #2563eb !important;
+  border-color: #1d4ed8 !important;
+}
+body[data-theme="studio_light"] input[type="range"] {
+  background: #d1d5db !important;
+}
+body[data-theme="studio_light"] input[type="range"]::-webkit-slider-thumb {
+  border-color: #2563eb !important;
+}
+body[data-theme="studio_light"] .btn {
+  background: #ffffff !important;
+  border-color: #d1d5db !important;
+  color: #111827 !important;
+}
+body[data-theme="studio_light"] .btn.primary {
+  background: #2563eb !important;
+  border-color: #1d4ed8 !important;
+  color: #ffffff !important;
+}
+body[data-theme="studio_light"] .gh-stat,
+body[data-theme="studio_light"] .gh-repo-item {
+  background: #f9fafb !important;
+  border-color: #e5e7eb !important;
+  color: #111827 !important;
+}
+
+/* ============================================================================
+ * 3. TOKYO BRUTALIST — Neo-Brutalism (0px sharp, 2px black border, acid yellow)
+ * ============================================================================ */
+body[data-theme="cyber_brutal"] {
+  background: #f5efe0 !important;
+  color: #111111 !important;
+  font-family: "Arial Black", "Segoe UI", Impact, system-ui, sans-serif !important;
+}
+body[data-theme="cyber_brutal"] .head,
+body[data-theme="cyber_brutal"] .xcs-theme-bar {
+  background: #ffe600 !important;
+  border-bottom: 2px solid #111111 !important;
+  color: #111111 !important;
+}
+body[data-theme="cyber_brutal"] .mod-tabs {
+  background: #f5efe0 !important;
+  border-bottom: 2px solid #111111 !important;
+}
+body[data-theme="cyber_brutal"] .foot {
+  background: #111111 !important;
+  color: #ffe600 !important;
+  border-top: 2px solid #111111 !important;
+}
+body[data-theme="cyber_brutal"] .title,
+body[data-theme="cyber_brutal"] .subtitle,
+body[data-theme="cyber_brutal"] .xcs-theme-lbl,
+body[data-theme="cyber_brutal"] .card-title,
+body[data-theme="cyber_brutal"] .section-title,
+body[data-theme="cyber_brutal"] .accent,
+body[data-theme="cyber_brutal"] .xcs-acc-sum {
+  color: #111111 !important;
+}
+body[data-theme="cyber_brutal"] .logo,
+body[data-theme="cyber_brutal"] .ver,
+body[data-theme="cyber_brutal"] .mod-tab,
+body[data-theme="cyber_brutal"] .card,
+body[data-theme="cyber_brutal"] .ctrl-card,
+body[data-theme="cyber_brutal"] .perf-card,
+body[data-theme="cyber_brutal"] .xcs-acc,
+body[data-theme="cyber_brutal"] .pill,
+body[data-theme="cyber_brutal"] .seg-btn,
+body[data-theme="cyber_brutal"] .btn,
+body[data-theme="cyber_brutal"] .row select,
+body[data-theme="cyber_brutal"] .field select,
+body[data-theme="cyber_brutal"] .kbm-select,
+body[data-theme="cyber_brutal"] .row input[type="text"] {
+  border-radius: 0px !important;
+  border: 2px solid #111111 !important;
+}
+body[data-theme="cyber_brutal"] .ver {
+  background: #ff3b5c !important;
+  color: #ffffff !important;
+}
+body[data-theme="cyber_brutal"] .mod-tab {
+  background: #ffffff !important;
+  color: #111111 !important;
+  font-weight: 800 !important;
+  text-transform: uppercase !important;
+}
+body[data-theme="cyber_brutal"] .mod-tab.active {
+  background: #ff3b5c !important;
+  color: #ffffff !important;
+  box-shadow: 3px 3px 0 #111111 !important;
+}
+body[data-theme="cyber_brutal"] .scroll-area {
+  background: #f5efe0 !important;
+}
+body[data-theme="cyber_brutal"] .card,
+body[data-theme="cyber_brutal"] .ctrl-card,
+body[data-theme="cyber_brutal"] .perf-card,
+body[data-theme="cyber_brutal"] .xcs-acc {
+  background: #ffffff !important;
+  box-shadow: 4px 4px 0 #111111 !important;
+}
+body[data-theme="cyber_brutal"] .xcs-acc-body {
+  background: #ffe600 !important;
+  border-top: 2px solid #111111 !important;
+}
+body[data-theme="cyber_brutal"] .xcs-acc-body .card,
+body[data-theme="cyber_brutal"] .xcs-acc-body .ctrl-card {
+  box-shadow: 2px 2px 0 #111111 !important;
+}
+body[data-theme="cyber_brutal"] .row,
+body[data-theme="cyber_brutal"] .check-row {
+  color: #111111 !important;
+  font-family: system-ui, -apple-system, sans-serif !important;
+  font-weight: 600 !important;
+  border-top: 1px dashed #111111 !important;
+}
+body[data-theme="cyber_brutal"] .row select,
+body[data-theme="cyber_brutal"] .field select,
+body[data-theme="cyber_brutal"] .kbm-select {
+  background-color: #fffef5 !important;
+  color: #111111 !important;
+}
+body[data-theme="cyber_brutal"] .pill,
+body[data-theme="cyber_brutal"] .seg-btn {
+  background: #fffef5 !important;
+  color: #111111 !important;
+}
+body[data-theme="cyber_brutal"] .pill.on,
+body[data-theme="cyber_brutal"] .seg-btn.active {
+  background: #111111 !important;
+  color: #ffe600 !important;
+}
+body[data-theme="cyber_brutal"] .check-row input[type="checkbox"],
+body[data-theme="cyber_brutal"] .ctrl-switch,
+body[data-theme="cyber_brutal"] .xnc-slider {
+  border-radius: 0px !important;
+  background: #e5e5e5 !important;
+  border: 2px solid #111111 !important;
+}
+body[data-theme="cyber_brutal"] .check-row input[type="checkbox"]::after,
+body[data-theme="cyber_brutal"] .ctrl-switch::after,
+body[data-theme="cyber_brutal"] .xnc-slider::before {
+  border-radius: 0px !important;
+  background: #111111 !important;
+}
+body[data-theme="cyber_brutal"] .check-row input[type="checkbox"]:checked,
+body[data-theme="cyber_brutal"] .toggle-row input:checked + .ctrl-switch,
+body[data-theme="cyber_brutal"] .xnc-switch input:checked + .xnc-slider {
+  background: #ff3b5c !important;
+}
+body[data-theme="cyber_brutal"] input[type="range"] {
+  background: #111111 !important;
+}
+body[data-theme="cyber_brutal"] input[type="range"]::-webkit-slider-thumb {
+  border-radius: 0px !important;
+  background: #ffe600 !important;
+  border: 2px solid #111111 !important;
+}
+body[data-theme="cyber_brutal"] .btn {
+  background: #ffe600 !important;
+  color: #111111 !important;
+  box-shadow: 3px 3px 0 #111111 !important;
+}
+body[data-theme="cyber_brutal"] .btn.primary {
+  background: #ff3b5c !important;
+  color: #ffffff !important;
+}
+body[data-theme="cyber_brutal"] .xcs-swatch.active {
+  border-color: #111111 !important;
+  box-shadow: 2px 2px 0 #111111 !important;
+}
+
+/* ============================================================================
+ * 4. SYNTHWAVE OUTRUN — Retro 80s Violet + Dual Magenta/Cyan Neon Glow
+ * ============================================================================ */
+body[data-theme="vapor_synth"] {
+  background: linear-gradient(180deg, #16082e 0%, #0d051f 100%) !important;
+  color: #fdf2f8 !important;
+  font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif !important;
+}
+body[data-theme="vapor_synth"] .head,
+body[data-theme="vapor_synth"] .mod-tabs,
+body[data-theme="vapor_synth"] .xcs-theme-bar,
+body[data-theme="vapor_synth"] .foot {
+  background: rgba(26, 9, 54, 0.96) !important;
+  border-color: rgba(236, 72, 153, 0.4) !important;
+}
+body[data-theme="vapor_synth"] .title {
+  color: #22d3ee !important;
+  text-shadow: 0 0 10px rgba(34, 211, 238, 0.55);
+}
+body[data-theme="vapor_synth"] .ver {
+  background: rgba(236, 72, 153, 0.22) !important;
+  border-color: #ec4899 !important;
+  color: #f9a8d4 !important;
+}
+body[data-theme="vapor_synth"] .mod-tab.active {
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.35), rgba(34, 211, 238, 0.28)) !important;
+  border-color: #22d3ee !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.35) !important;
+}
+body[data-theme="vapor_synth"] .scroll-area {
+  background: transparent !important;
+}
+body[data-theme="vapor_synth"] .card,
+body[data-theme="vapor_synth"] .ctrl-card,
+body[data-theme="vapor_synth"] .perf-card,
+body[data-theme="vapor_synth"] .xcs-acc {
+  background: rgba(31, 12, 62, 0.92) !important;
+  border: 1px solid rgba(236, 72, 153, 0.42) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 0 16px rgba(236, 72, 153, 0.14), inset 0 1px 0 rgba(34, 211, 238, 0.25) !important;
+}
+body[data-theme="vapor_synth"] .card-title,
+body[data-theme="vapor_synth"] .section-title,
+body[data-theme="vapor_synth"] .xcs-theme-lbl {
+  color: #22d3ee !important;
+}
+body[data-theme="vapor_synth"] .accent {
+  color: #f472b6 !important;
+}
+body[data-theme="vapor_synth"] .xcs-acc-body {
+  background: rgba(13, 5, 31, 0.72) !important;
+  border-top-color: rgba(34, 211, 238, 0.25) !important;
+}
+body[data-theme="vapor_synth"] .pill.on,
+body[data-theme="vapor_synth"] .seg-btn.active {
+  background: linear-gradient(135deg, #ec4899, #8b5cf6) !important;
+  border-color: #22d3ee !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 10px rgba(236, 72, 153, 0.45) !important;
+}
+body[data-theme="vapor_synth"] .check-row input[type="checkbox"]:checked,
+body[data-theme="vapor_synth"] .toggle-row input:checked + .ctrl-switch,
+body[data-theme="vapor_synth"] .xnc-switch input:checked + .xnc-slider {
+  background: linear-gradient(90deg, #ec4899, #22d3ee) !important;
+  border-color: #67e8f9 !important;
+}
+body[data-theme="vapor_synth"] input[type="range"]::-webkit-slider-thumb {
+  background: #22d3ee !important;
+  border-color: #ec4899 !important;
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.8) !important;
+}
+body[data-theme="vapor_synth"] .btn.primary {
+  background: linear-gradient(135deg, #ec4899, #06b6d4) !important;
+  border-color: #67e8f9 !important;
+}
+body[data-theme="vapor_synth"] .row select,
+body[data-theme="vapor_synth"] .field select,
+body[data-theme="vapor_synth"] .kbm-select {
+  background-color: #0d051f !important;
+  border-color: rgba(34, 211, 238, 0.4) !important;
+  color: #f0f9ff !important;
+}
+
+/* ============================================================================
+ * 5. CRT TERMINAL — Phosphor Black, 100% Monospace, Wireframe Dashed Borders
+ * ============================================================================ */
+body[data-theme="retro_dos"] {
+  background: #030a05 !important;
+  color: #4ade80 !important;
+  font-family: ui-monospace, "JetBrains Mono", "Cascadia Code", Consolas, monospace !important;
+}
+body[data-theme="retro_dos"] * {
+  font-family: ui-monospace, "JetBrains Mono", "Cascadia Code", Consolas, monospace !important;
+}
+body[data-theme="retro_dos"] .head,
+body[data-theme="retro_dos"] .mod-tabs,
+body[data-theme="retro_dos"] .xcs-theme-bar,
+body[data-theme="retro_dos"] .foot {
+  background: #051108 !important;
+  border-bottom: 1px dashed #22c55e !important;
+  border-top-color: #22c55e !important;
+}
+body[data-theme="retro_dos"] .title,
+body[data-theme="retro_dos"] .card-title,
+body[data-theme="retro_dos"] .section-title,
+body[data-theme="retro_dos"] .xcs-theme-lbl,
+body[data-theme="retro_dos"] .xcs-acc-sum,
+body[data-theme="retro_dos"] .accent {
+  color: #4ade80 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.08em !important;
+}
+body[data-theme="retro_dos"] .card,
+body[data-theme="retro_dos"] .ctrl-card,
+body[data-theme="retro_dos"] .perf-card,
+body[data-theme="retro_dos"] .xcs-acc,
+body[data-theme="retro_dos"] .mod-tab,
+body[data-theme="retro_dos"] .pill,
+body[data-theme="retro_dos"] .seg-btn,
+body[data-theme="retro_dos"] .btn,
+body[data-theme="retro_dos"] .row select,
+body[data-theme="retro_dos"] .field select,
+body[data-theme="retro_dos"] .kbm-select {
+  border-radius: 2px !important;
+  box-shadow: none !important;
+}
+body[data-theme="retro_dos"] .card,
+body[data-theme="retro_dos"] .ctrl-card,
+body[data-theme="retro_dos"] .perf-card,
+body[data-theme="retro_dos"] .xcs-acc {
+  background: #040e07 !important;
+  border: 1px dashed rgba(74, 222, 128, 0.55) !important;
+}
+body[data-theme="retro_dos"] .scroll-area {
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 255, 100, 0.02) 0px,
+    rgba(0, 255, 100, 0.02) 1px,
+    transparent 1px,
+    transparent 3px
+  ), #030a05 !important;
+}
+body[data-theme="retro_dos"] .mod-tab.active,
+body[data-theme="retro_dos"] .pill.on,
+body[data-theme="retro_dos"] .seg-btn.active,
+body[data-theme="retro_dos"] .btn.primary {
+  background: #22c55e !important;
+  border: 1px solid #86efac !important;
+  color: #030a05 !important;
+}
+body[data-theme="retro_dos"] .row,
+body[data-theme="retro_dos"] .check-row {
+  color: #86efac !important;
+  border-top: 1px dotted rgba(74, 222, 128, 0.3) !important;
+}
+body[data-theme="retro_dos"] .row select,
+body[data-theme="retro_dos"] .field select,
+body[data-theme="retro_dos"] .kbm-select {
+  background-color: #020804 !important;
+  border: 1px solid #22c55e !important;
+  color: #4ade80 !important;
+}
+body[data-theme="retro_dos"] .check-row input[type="checkbox"],
+body[data-theme="retro_dos"] .ctrl-switch,
+body[data-theme="retro_dos"] .xnc-slider {
+  border-radius: 2px !important;
+  background: #040e07 !important;
+  border: 1px solid #22c55e !important;
+}
+body[data-theme="retro_dos"] .check-row input[type="checkbox"]::after,
+body[data-theme="retro_dos"] .ctrl-switch::after,
+body[data-theme="retro_dos"] .xnc-slider::before {
+  border-radius: 1px !important;
+  background: #22c55e !important;
+}
+body[data-theme="retro_dos"] .check-row input[type="checkbox"]:checked,
+body[data-theme="retro_dos"] .toggle-row input:checked + .ctrl-switch,
+body[data-theme="retro_dos"] .xnc-switch input:checked + .xnc-slider {
+  background: #22c55e !important;
+}
+body[data-theme="retro_dos"] .check-row input[type="checkbox"]:checked::after,
+body[data-theme="retro_dos"] .toggle-row input:checked + .ctrl-switch::after,
+body[data-theme="retro_dos"] .xnc-switch input:checked + .xnc-slider::before {
+  background: #030a05 !important;
+}
+body[data-theme="retro_dos"] .xcs-acc-body {
+  background: #020804 !important;
+  border-top: 1px dashed #22c55e !important;
+}
+
+/* ============================================================================
+ * 6. WARM ESPRESSO — Cozy Editorial Serif, Cocoa Cards, Copper Terracotta
+ * ============================================================================ */
+body[data-theme="warm_nord"] {
+  background: #1a1412 !important;
+  color: #f5ebe0 !important;
+  font-family: system-ui, -apple-system, sans-serif !important;
+}
+body[data-theme="warm_nord"] .title,
+body[data-theme="warm_nord"] .card-title,
+body[data-theme="warm_nord"] .section-title,
+body[data-theme="warm_nord"] .xcs-acc-sum {
+  font-family: Georgia, "Times New Roman", serif !important;
+}
+body[data-theme="warm_nord"] .head,
+body[data-theme="warm_nord"] .mod-tabs,
+body[data-theme="warm_nord"] .xcs-theme-bar,
+body[data-theme="warm_nord"] .foot {
+  background: #221a17 !important;
+  border-color: #3a2d28 !important;
+}
+body[data-theme="warm_nord"] .ver {
+  background: rgba(224, 122, 95, 0.18) !important;
+  border-color: rgba(224, 122, 95, 0.45) !important;
+  color: #f2a68d !important;
+}
+body[data-theme="warm_nord"] .mod-tab.active {
+  background: #332723 !important;
+  border-color: #e07a5f !important;
+  color: #f5ebe0 !important;
+}
+body[data-theme="warm_nord"] .scroll-area {
+  background: #1a1412 !important;
+}
+body[data-theme="warm_nord"] .card,
+body[data-theme="warm_nord"] .ctrl-card,
+body[data-theme="warm_nord"] .perf-card,
+body[data-theme="warm_nord"] .xcs-acc {
+  background: #241c19 !important;
+  border: 1px solid #3a2d28 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28) !important;
+}
+body[data-theme="warm_nord"] .card-title,
+body[data-theme="warm_nord"] .section-title,
+body[data-theme="warm_nord"] .xcs-theme-lbl {
+  color: #d6b8a5 !important;
+  text-transform: none !important;
+  font-size: 12px !important;
+  letter-spacing: 0.01em !important;
+}
+body[data-theme="warm_nord"] .row,
+body[data-theme="warm_nord"] .check-row {
+  color: #ede0d4 !important;
+  border-top-color: #322622 !important;
+}
+body[data-theme="warm_nord"] .row select,
+body[data-theme="warm_nord"] .field select,
+body[data-theme="warm_nord"] .kbm-select {
+  background-color: #181210 !important;
+  border-color: #4a3a33 !important;
+  color: #f5ebe0 !important;
+  border-radius: 10px !important;
+}
+body[data-theme="warm_nord"] .pill,
+body[data-theme="warm_nord"] .seg-btn {
+  background: #1c1513 !important;
+  border-color: #3e302a !important;
+  color: #c9b2a3 !important;
+  border-radius: 999px !important;
+}
+body[data-theme="warm_nord"] .pill.on,
+body[data-theme="warm_nord"] .seg-btn.active {
+  background: #e07a5f !important;
+  border-color: #f2a68d !important;
+  color: #1a1412 !important;
+}
+body[data-theme="warm_nord"] .check-row input[type="checkbox"]:checked,
+body[data-theme="warm_nord"] .toggle-row input:checked + .ctrl-switch,
+body[data-theme="warm_nord"] .xnc-switch input:checked + .xnc-slider {
+  background: #e07a5f !important;
+  border-color: #f2a68d !important;
+}
+body[data-theme="warm_nord"] input[type="range"]::-webkit-slider-thumb {
+  background: #f5ebe0 !important;
+  border-color: #e07a5f !important;
+}
+body[data-theme="warm_nord"] .btn.primary {
+  background: #e07a5f !important;
+  border-color: #f2a68d !important;
+  color: #1a1412 !important;
+}
+body[data-theme="warm_nord"] .xcs-acc-body {
+  background: #181210 !important;
+  border-top-color: #3a2d28 !important;
+}
+
+/* ============================================================================
+ * 7. CRIMSON OLED (Pure AMOLED Black + Racing Crimson)
+ * ============================================================================ */
+body[data-theme="crimson_oled"] { background: #000000 !important; color: #f8fafc !important; }
+body[data-theme="crimson_oled"] .head,
+body[data-theme="crimson_oled"] .mod-tabs,
+body[data-theme="crimson_oled"] .xcs-theme-bar,
+body[data-theme="crimson_oled"] .foot { background: #050507 !important; border-color: rgba(255,45,85,0.22) !important; }
+body[data-theme="crimson_oled"] .card,
+body[data-theme="crimson_oled"] .ctrl-card,
+body[data-theme="crimson_oled"] .perf-card,
+body[data-theme="crimson_oled"] .xcs-acc { background: #101014 !important; border-color: rgba(255,45,85,0.22) !important; }
+body[data-theme="crimson_oled"] .mod-tab.active,
+body[data-theme="crimson_oled"] .pill.on,
+body[data-theme="crimson_oled"] .seg-btn.active,
+body[data-theme="crimson_oled"] .btn.primary { background: #ff2d55 !important; border-color: #ff2d55 !important; color: #ffffff !important; }
+body[data-theme="crimson_oled"] .accent,
+body[data-theme="crimson_oled"] .card-title,
+body[data-theme="crimson_oled"] .section-title { color: #ff2d55 !important; }
+body[data-theme="crimson_oled"] input[type="range"]::-webkit-slider-thumb { background: #ff2d55 !important; }
+
+/* ============================================================================
+ * 8. FOREST MOSS (Deep Pine + Mint)
+ * ============================================================================ */
+body[data-theme="emerald_forest"] { background: #07110d !important; color: #ecfdf5 !important; }
+body[data-theme="emerald_forest"] .head,
+body[data-theme="emerald_forest"] .mod-tabs,
+body[data-theme="emerald_forest"] .xcs-theme-bar,
+body[data-theme="emerald_forest"] .foot { background: #0b1612 !important; border-color: rgba(74,222,128,0.18) !important; }
+body[data-theme="emerald_forest"] .card,
+body[data-theme="emerald_forest"] .ctrl-card,
+body[data-theme="emerald_forest"] .perf-card,
+body[data-theme="emerald_forest"] .xcs-acc { background: #12241d !important; border-color: rgba(74,222,128,0.18) !important; }
+body[data-theme="emerald_forest"] .mod-tab.active,
+body[data-theme="emerald_forest"] .pill.on,
+body[data-theme="emerald_forest"] .seg-btn.active,
+body[data-theme="emerald_forest"] .btn.primary { background: #4ade80 !important; border-color: #4ade80 !important; color: #052e16 !important; }
+body[data-theme="emerald_forest"] .accent,
+body[data-theme="emerald_forest"] .card-title,
+body[data-theme="emerald_forest"] .section-title { color: #4ade80 !important; }
+body[data-theme="emerald_forest"] input[type="range"]::-webkit-slider-thumb { background: #4ade80 !important; }
+
+/* ============================================================================
+ * 9. AMBER NOIR (Cinema Espresso + Tungsten Gold)
+ * ============================================================================ */
+body[data-theme="amber_noir"] { background: #0d0a07 !important; color: #fef3c7 !important; }
+body[data-theme="amber_noir"] .head,
+body[data-theme="amber_noir"] .mod-tabs,
+body[data-theme="amber_noir"] .xcs-theme-bar,
+body[data-theme="amber_noir"] .foot { background: #14100b !important; border-color: rgba(245,158,11,0.20) !important; }
+body[data-theme="amber_noir"] .card,
+body[data-theme="amber_noir"] .ctrl-card,
+body[data-theme="amber_noir"] .perf-card,
+body[data-theme="amber_noir"] .xcs-acc { background: #1f1810 !important; border-color: rgba(245,158,11,0.20) !important; }
+body[data-theme="amber_noir"] .mod-tab.active,
+body[data-theme="amber_noir"] .pill.on,
+body[data-theme="amber_noir"] .seg-btn.active,
+body[data-theme="amber_noir"] .btn.primary { background: #f59e0b !important; border-color: #f59e0b !important; color: #1a1205 !important; }
+body[data-theme="amber_noir"] .accent,
+body[data-theme="amber_noir"] .card-title,
+body[data-theme="amber_noir"] .section-title { color: #f59e0b !important; }
+body[data-theme="amber_noir"] input[type="range"]::-webkit-slider-thumb { background: #f59e0b !important; }
+
+/* ============================================================================
+ * 10. ARCTIC FROST (Slate Ice + Glacier Cyan)
+ * ============================================================================ */
+body[data-theme="arctic_frost"] { background: #080f18 !important; color: #f0f9ff !important; }
+body[data-theme="arctic_frost"] .head,
+body[data-theme="arctic_frost"] .mod-tabs,
+body[data-theme="arctic_frost"] .xcs-theme-bar,
+body[data-theme="arctic_frost"] .foot { background: #0d1520 !important; border-color: rgba(56,189,248,0.22) !important; }
+body[data-theme="arctic_frost"] .card,
+body[data-theme="arctic_frost"] .ctrl-card,
+body[data-theme="arctic_frost"] .perf-card,
+body[data-theme="arctic_frost"] .xcs-acc { background: #152233 !important; border-color: rgba(56,189,248,0.22) !important; }
+body[data-theme="arctic_frost"] .mod-tab.active,
+body[data-theme="arctic_frost"] .pill.on,
+body[data-theme="arctic_frost"] .seg-btn.active,
+body[data-theme="arctic_frost"] .btn.primary { background: #38bdf8 !important; border-color: #38bdf8 !important; color: #082f49 !important; }
+body[data-theme="arctic_frost"] .accent,
+body[data-theme="arctic_frost"] .card-title,
+body[data-theme="arctic_frost"] .section-title { color: #38bdf8 !important; }
+body[data-theme="arctic_frost"] input[type="range"]::-webkit-slider-thumb { background: #38bdf8 !important; }
+
+/* ============================================================================
+ * 11. CAD BLUEPRINT (Engineering Graph Paper)
+ * ============================================================================ */
+body[data-theme="blueprint_cad"] { background: #071e3d !important; color: #f0f9ff !important; font-family: ui-monospace, Consolas, monospace !important; }
+body[data-theme="blueprint_cad"] .head,
+body[data-theme="blueprint_cad"] .mod-tabs,
+body[data-theme="blueprint_cad"] .xcs-theme-bar,
+body[data-theme="blueprint_cad"] .foot { background: #0b2a52 !important; border-color: rgba(224,242,254,0.45) !important; }
+body[data-theme="blueprint_cad"] .card,
+body[data-theme="blueprint_cad"] .ctrl-card,
+body[data-theme="blueprint_cad"] .perf-card,
+body[data-theme="blueprint_cad"] .xcs-acc { background: rgba(255,255,255,0.06) !important; border: 1px solid rgba(224,242,254,0.45) !important; border-radius: 0 !important; }
+body[data-theme="blueprint_cad"] .mod-tab.active,
+body[data-theme="blueprint_cad"] .pill.on,
+body[data-theme="blueprint_cad"] .seg-btn.active,
+body[data-theme="blueprint_cad"] .btn.primary { background: #e0f2fe !important; border-color: #e0f2fe !important; color: #071e3d !important; border-radius: 0 !important; }
+body[data-theme="blueprint_cad"] .accent,
+body[data-theme="blueprint_cad"] .card-title,
+body[data-theme="blueprint_cad"] .section-title { color: #7dd3fc !important; }
+
+/* ============================================================================
+ * 12. WASHI SAKURA (Japanese Paper + Stamp Shadow)
+ * ============================================================================ */
+body[data-theme="sakura_paper"] { background: #f6ebe3 !important; color: #2d1b24 !important; }
+body[data-theme="sakura_paper"] .head,
+body[data-theme="sakura_paper"] .mod-tabs,
+body[data-theme="sakura_paper"] .xcs-theme-bar,
+body[data-theme="sakura_paper"] .foot { background: #fdf6f0 !important; border-color: #f9a8d4 !important; }
+body[data-theme="sakura_paper"] .card,
+body[data-theme="sakura_paper"] .ctrl-card,
+body[data-theme="sakura_paper"] .perf-card,
+body[data-theme="sakura_paper"] .xcs-acc { background: #ffffff !important; border: 1px solid #f9a8d4 !important; box-shadow: 2px 2px 0 rgba(244,114,182,0.4) !important; }
+body[data-theme="sakura_paper"] .mod-tab.active,
+body[data-theme="sakura_paper"] .pill.on,
+body[data-theme="sakura_paper"] .seg-btn.active,
+body[data-theme="sakura_paper"] .btn.primary { background: #e11d48 !important; border-color: #e11d48 !important; color: #ffffff !important; }
+body[data-theme="sakura_paper"] .accent,
+body[data-theme="sakura_paper"] .card-title,
+body[data-theme="sakura_paper"] .section-title { color: #e11d48 !important; }

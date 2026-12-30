@@ -1,0 +1,43 @@
+// xCloud Suite — Blood Bitrate & Resolution Floor Engine (starter blueprint)
+
+pub struct BitratePlan {
+  pub min_kbps: u32,
+  pub start_kbps: u32,
+  pub max_kbps: u32
+}
+
+pub fn compute_bitrate_plan(target_mbps: u32, target_height: u32) -> BitratePlan {
+  let max_kbps = target_mbps * 1000
+  if max_kbps == 0 {
+    return BitratePlan { min_kbps: 0, start_kbps: 0, max_kbps: 0 }
+  }
+  let floor_min: u32 = if target_height >= 1440 {
+    14000
+  } else if target_height >= 1080 {
+    10000
+  } else {
+    4000
+  }
+  let ratio_pct: u32 = if target_height >= 1440 {
+    72
+  } else if target_height >= 1080 {
+    68
+  } else {
+    60
+  }
+  let scaled = (max_kbps * ratio_pct) / 100
+  let raw_min = if scaled > floor_min { scaled } else { floor_min }
+  let min_kbps = if raw_min > max_kbps { max_kbps } else { raw_min }
+  let start_kbps = (max_kbps * 90) / 100
+  BitratePlan { min_kbps: min_kbps, start_kbps: start_kbps, max_kbps: max_kbps }
+}
+
+pub fn anti_blocky_sharpness_pct(base_pct: u32, bitrate_tenths_mbps: u32) -> u32 {
+  if bitrate_tenths_mbps > 0 && bitrate_tenths_mbps < 55 {
+    if base_pct > 22 { 22 } else { base_pct }
+  } else if bitrate_tenths_mbps >= 100 {
+    if base_pct < 48 { 48 } else { base_pct }
+  } else {
+    base_pct
+  }
+}
