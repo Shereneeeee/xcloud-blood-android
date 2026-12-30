@@ -1470,6 +1470,10 @@
                 <span>UA HQ</span>
                 <button type="button" class="seg" id="btn-ua-profile">Tizen</button>
               </div>
+              <div class="mini-cell">
+                <span>Stabil 60</span>
+                <button type="button" class="sw" id="sw-stabil" aria-label="Mode Stabil 60 FPS"></button>
+              </div>
             </div>
           </div>
 
@@ -1477,9 +1481,9 @@
             <div class="lbl">Aksi Cepat</div>
             <div class="tiles">
               <button type="button" class="tile" id="t-perf">${ICON.bolt}<span>Boost</span></button>
-              <button type="button" class="tile" id="t-stabil">${ICON.shield || ICON.bolt}<span>Stabil</span></button>
+              <button type="button" class="tile" id="t-fs">${ICON.expand || ICON.play}<span>Layar</span></button>
               <button type="button" class="tile" id="t-hud">${ICON.chart}<span>Stats</span></button>
-              <button type="button" class="tile" id="t-pad-jump">${ICON.pad || ICON.play}<span>Pad</span></button>
+              <button type="button" class="tile" id="t-reload">${ICON.refresh || ICON.bolt}<span>Reload</span></button>
             </div>
 
             <div class="slider-card">
@@ -1603,95 +1607,153 @@
         </div>
 
         
-        <!-- TAB PAD: INTEGRATED CONTROLLER STUDIO -->
+        <!-- TAB PAD: FULL CONTROLLER STUDIO (xvcSettings) -->
         <div class="view" data-view="pad">
           <div class="lbl">Virtual Controller · Handheld Pro v5.0</div>
           <div class="group">
             <div class="row">
-              <div>Aktifkan Touch Controller</div>
-              <button type="button" class="sw" id="sw-pad-enable" aria-label="Aktifkan Controller"></button>
+              <div>Aktifkan Controller</div>
+              <button type="button" class="sw" id="xvc-enabled" aria-label="Aktifkan Controller"></button>
+            </div>
+            <div class="row">
+              <div>Tampilkan Overlay</div>
+              <button type="button" class="sw" id="xvc-visible" aria-label="Tampilkan Overlay"></button>
             </div>
             <div class="row">
               <div>Mode Edit Layout (Geser Tombol)</div>
-              <button type="button" class="seg" id="btn-pad-edit">Edit Layout</button>
+              <button type="button" class="sw" id="xvc-edit" aria-label="Mode Edit Layout"></button>
+            </div>
+            <div class="row">
+              <div>Snap Grid saat Edit</div>
+              <button type="button" class="sw" id="xvc-snap" aria-label="Snap Grid"></button>
             </div>
             <div class="row">
               <div>Getaran / Haptics</div>
-              <button type="button" class="sw" id="sw-pad-vib" aria-label="Getaran Controller"></button>
+              <button type="button" class="sw" id="xvc-haptics" aria-label="Getaran"></button>
+            </div>
+            <div class="row">
+              <div>Zero-Blur (Performa GPU)</div>
+              <button type="button" class="sw" id="xvc-zeroblur" aria-label="Zero Blur"></button>
+            </div>
+          </div>
+
+          <div class="mini-grid">
+            <div class="mini-cell">
+              <span>Tema Pad</span>
+              <select class="sel" id="xvc-theme">
+                <option value="obsidian">Obsidian</option>
+                <option value="carbon">Carbon</option>
+                <option value="arctic">Arctic</option>
+                <option value="cyber">Cyber</option>
+              </select>
+            </div>
+            <div class="mini-cell">
+              <span>Layout</span>
+              <select class="sel" id="xvc-layout">
+                <option value="split">Pro Split</option>
+                <option value="classic">Classic</option>
+              </select>
+            </div>
+            <div class="mini-cell">
+              <span>Stick Kiri</span>
+              <select class="sel" id="xvc-sl">
+                <option value="adaptive">Adaptive</option>
+                <option value="fixed">Fixed</option>
+              </select>
+            </div>
+            <div class="mini-cell">
+              <span>Stick Kanan</span>
+              <select class="sel" id="xvc-sr">
+                <option value="adaptive">Adaptive</option>
+                <option value="fixed">Fixed</option>
+              </select>
             </div>
           </div>
 
           <div class="slider-card">
-            <div class="slider-top">
-              <span>Transparansi Tombol</span>
-              <span class="slider-val" id="v-pad-op">85%</span>
-            </div>
-            <input type="range" class="rng" id="r-pad-op" min="25" max="100" step="5" value="85" />
+            <div class="slider-top"><span>Transparansi Tombol</span><span class="slider-val" id="xvc-op-v">84%</span></div>
+            <input type="range" class="rng" id="xvc-op" min="20" max="100" step="2" value="84" />
+          </div>
+          <div class="slider-card">
+            <div class="slider-top"><span>Skala Ukuran Tombol</span><span class="slider-val" id="xvc-sc-v">100%</span></div>
+            <input type="range" class="rng" id="xvc-sc" min="60" max="140" step="5" value="100" />
+          </div>
+          <div class="slider-card">
+            <div class="slider-top"><span>Deadzone Analog</span><span class="slider-val" id="xvc-dz-v">0.08</span></div>
+            <input type="range" class="rng" id="xvc-dz" min="0" max="35" step="1" value="8" />
+          </div>
+          <div class="slider-card">
+            <div class="slider-top"><span>Sensitivitas Stick</span><span class="slider-val" id="xvc-sens-v">1.00×</span></div>
+            <input type="range" class="rng" id="xvc-sens" min="50" max="200" step="5" value="100" />
           </div>
 
-          <div class="slider-card">
-            <div class="slider-top">
-              <span>Skala Ukuran Tombol</span>
-              <span class="slider-val" id="v-pad-sc">100%</span>
+          <div class="lbl">Analog &amp; Keyboard/Mouse</div>
+          <div class="group">
+            <div class="row">
+              <div>Adaptive Follow</div>
+              <button type="button" class="sw" id="xvc-afollow" aria-label="Adaptive Follow"></button>
             </div>
-            <input type="range" class="rng" id="r-pad-sc" min="70" max="135" step="5" value="100" />
+            <div class="row">
+              <div>Adaptive Wide Zone</div>
+              <button type="button" class="sw" id="xvc-awide" aria-label="Adaptive Wide Zone"></button>
+            </div>
+            <div class="row">
+              <div>Keyboard Fallback</div>
+              <button type="button" class="sw" id="xvc-kbm" aria-label="Keyboard Fallback"></button>
+            </div>
+            <div class="row">
+              <div>Cegah Scroll Tombol Panah/Space</div>
+              <button type="button" class="sw" id="xvc-noscroll" aria-label="Prevent Scroll Keys"></button>
+            </div>
+            <div class="row">
+              <div>Sembunyikan Overlay saat KBM</div>
+              <button type="button" class="sw" id="xvc-hidekbm" aria-label="Hide Overlay KBM"></button>
+            </div>
           </div>
 
           <div class="mini-grid">
             <div class="mini-cell">
               <span>Preset</span>
-              <button type="button" class="seg" id="btn-pad-reset">Reset Pro</button>
+              <button type="button" class="seg" id="xvc-reset">Reset Pro</button>
             </div>
             <div class="mini-cell">
               <span>Status</span>
-              <span id="pad-status-lbl" style="font-weight:600;font-size:11px;opacity:.85">Siap</span>
+              <span id="xvc-status" style="font-weight:600;font-size:11px;opacity:.85">Aktif</span>
             </div>
           </div>
         </div>
 
-        <!-- TAB CREDITS: INTEGRATED EXTENSION INFO & CREDITS -->
+        <!-- TAB CREDITS: LIVE AUTO-UPDATING GITHUB CARD ONLY -->
         <div class="view" data-view="credits">
-          <div class="lbl">xCloud Suite Unified · v5.9.0</div>
-          <div class="group">
-            <div class="row">
-              <div>Platform Aktif</div>
-              <span id="cred-platform" style="font-weight:600;font-size:11px;opacity:.9">Browser / WebView</span>
+          <div class="group" id="gh-card-root" style="padding:14px;display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <img id="gh-avatar" src="https://github.com/Shereneeeee.png" alt="Shereneeeee" style="width:58px;height:58px;border-radius:50%;object-fit:cover;border:2px solid var(--acc);background:#1b1f27;flex-shrink:0;" />
+              <div style="min-width:0;flex:1;">
+                <div id="gh-name" style="font-size:15px;font-weight:700;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Shereneeeee</div>
+                <div id="gh-login" style="font-size:11.5px;color:var(--acc);font-weight:600;">@Shereneeeee</div>
+                <div id="gh-meta" style="font-size:11px;opacity:.7;margin-top:2px;">Memuat profil GitHub...</div>
+              </div>
+              <button type="button" class="seg" id="gh-refresh" style="flex-shrink:0;">Refresh</button>
             </div>
-            <div class="row">
-              <div>Profil UA Aktif</div>
-              <span id="cred-ua" style="font-weight:600;font-size:11px;opacity:.9">Tizen 7.0 HQ</span>
+            <div id="gh-bio" style="font-size:12px;line-height:1.45;opacity:.88;"></div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;">
+              <div style="background:rgba(255,255,255,0.05);border:1px solid var(--line);border-radius:10px;padding:8px 4px;">
+                <div id="gh-repos" style="font-size:15px;font-weight:700;color:var(--txt);">–</div>
+                <div style="font-size:10px;opacity:.65;text-transform:uppercase;letter-spacing:.4px;">Repos</div>
+              </div>
+              <div style="background:rgba(255,255,255,0.05);border:1px solid var(--line);border-radius:10px;padding:8px 4px;">
+                <div id="gh-followers" style="font-size:15px;font-weight:700;color:var(--txt);">–</div>
+                <div style="font-size:10px;opacity:.65;text-transform:uppercase;letter-spacing:.4px;">Followers</div>
+              </div>
+              <div style="background:rgba(255,255,255,0.05);border:1px solid var(--line);border-radius:10px;padding:8px 4px;">
+                <div id="gh-following" style="font-size:15px;font-weight:700;color:var(--txt);">–</div>
+                <div style="font-size:10px;opacity:.65;text-transform:uppercase;letter-spacing:.4px;">Following</div>
+              </div>
             </div>
-            <div class="row">
-              <div>Engine Proteksi</div>
-              <span style="font-weight:600;font-size:11px;opacity:.9">Anti-Drop v5.9 · RCAS</span>
-            </div>
-          </div>
-
-          <div class="lbl">Fitur Terintegrasi</div>
-          <div class="group" style="font-size:11.5px;line-height:1.55;opacity:.9;padding:10px 12px;">
-            <div>• 12 Tema UI + Live Interactive Background</div>
-            <div>• Top-Shoulder Handheld Pro v5.0 Controller</div>
-            <div>• Anti-60FPS Stutter Jitter Guard (≥28ms floor)</div>
-            <div>• Prevent Resolution Drops (decode-time shield)</div>
-            <div>• Region Bypass (X-Forwarded-For) + Reverse/Undo</div>
-            <div>• Native Cookie Editor (JSON / Netscape / Header)</div>
-          </div>
-
-          <div class="lbl">Credits &amp; Komunitas</div>
-          <div class="group" style="font-size:11.5px;line-height:1.55;opacity:.9;padding:10px 12px;">
-            <div>• <b>xCloud Suite Unified</b> — Dikembangkan bersama untuk Android &amp; MV3</div>
-            <div>• Inspirasi teknis <i>1080p HQ Tizen</i> &amp; <i>Prevent Resolution Drops</i> dari komunitas <b>Better xCloud (redphx)</b></div>
-            <div>• Kompatibilitas format cookie mengikuti standar <b>Cookie-Editor</b></div>
-          </div>
-
-          <div class="mini-grid">
-            <div class="mini-cell">
-              <span>Akun</span>
-              <button type="button" class="seg" id="btn-cred-cookie">Cookie Editor</button>
-            </div>
-            <div class="mini-cell">
-              <span>Versi</span>
-              <span id="cred-ver" style="font-weight:600;font-size:11px;opacity:.85">v5.9.0</span>
+            <div id="gh-repo-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;opacity:.7;padding-top:4px;border-top:1px solid var(--line);">
+              <span id="gh-updated">Auto-sync: 60d</span>
+              <a href="https://github.com/Shereneeeee" target="_blank" rel="noopener noreferrer" style="color:var(--acc);font-weight:600;text-decoration:none;">github.com/Shereneeeee ↗</a>
             </div>
           </div>
         </div>
@@ -1752,7 +1814,7 @@
         <button type="button" class="tab active" data-tab="play">${ICON.play}<span>Play</span></button>
         <button type="button" class="tab" data-tab="video">${ICON.video}<span>Video</span></button>
         <button type="button" class="tab" data-tab="pad">${ICON.pad || ICON.play}<span>Pad</span></button>
-        <button type="button" class="tab" data-tab="credits">${ICON.info || ICON.more}<span>Info</span></button>
+        <button type="button" class="tab" data-tab="credits">${ICON.info || ICON.more}<span>Credit</span></button>
         <button type="button" class="tab" data-tab="more">${ICON.more}<span>Lainnya</span></button>
       </div>
       </div>
@@ -2075,7 +2137,7 @@
 
     // Bottom Tabs
     shadowRoot.querySelectorAll('.tab').forEach((btn) => {
-      onTap(btn, () => { activeTab = btn.dataset.tab; if (activeTab === 'pad' || activeTab === 'credits') { try { syncPadTabUi(); } catch (_) {} } syncUi(); });
+      onTap(btn, () => { activeTab = btn.dataset.tab; if (activeTab === 'pad') { try { syncPadTabUi(); } catch (_) {} } if (activeTab === 'credits') { try { fetchGhProfile(true); } catch (_) {} } syncUi(); });
     });
 
     // 1-Tap Profiles
@@ -2088,7 +2150,14 @@
 
     // Icon Tiles
     onTap(q('#t-perf'), () => savePatch({ performanceBoost: !currentConfig.performanceBoost }));
-    onTap(q('#t-stabil'), async () => {
+    onTap(q('#t-fs'), () => {
+      toggleFullscreen();
+      setTimeout(syncUi, 200);
+    });
+    onTap(q('#t-reload'), () => {
+      try { location.reload(); } catch (_) {}
+    });
+    onTap(q('#sw-stabil'), async () => {
       await savePatch({
         targetResolution: '1080p',
         lock1080p: true,
@@ -2098,99 +2167,200 @@
         anti1Fps: true,
         performanceBoost: true
       });
-      const btn = q('#t-stabil');
-      const sp = btn && btn.querySelector('span');
-      if (sp) { sp.textContent = 'Aktif!'; setTimeout(() => { sp.textContent = 'Stabil'; }, 1200); }
-    });
-    onTap(q('#t-hud'),  () => savePatch({ showHud: !currentConfig.showHud }));
-    onTap(q('#t-pad-jump'), () => {
-      activeTab = 'pad';
       syncUi();
-      syncPadTabUi();
     });
 
-    // Helper integrasi Controller Studio (tab Pad) & Credits (tab Info)
-    const PAD_STORE_KEY = 'xcc_config_v1';
-    async function loadPadCfg() {
+    // Full Controller Studio bound directly to 'xvcSettings' (controller/overlay.js)
+    const XVC_KEY = 'xvcSettings';
+    const XVC_FALLBACK_DEF = {
+      enabled: true, visible: true, theme: 'obsidian', zeroBlur: true,
+      opacity: 0.84, scale: 1.0, deadzone: 0.08, stickSensitivity: 1.0,
+      stickModeLeft: 'adaptive', stickModeRight: 'fixed',
+      adaptiveFollow: true, adaptiveWideZone: false,
+      layout: 'split', editMode: false, snapGrid: true, haptics: true,
+      keyboardFallback: false, preventScrollKeys: true, hideOverlayWhenKbm: false
+    };
+    async function loadXvcSettings() {
       try {
-        const res = await chrome.storage.local.get(PAD_STORE_KEY);
-        return (res && res[PAD_STORE_KEY] && typeof res[PAD_STORE_KEY] === 'object') ? res[PAD_STORE_KEY] : {};
-      } catch (_) { return {}; }
+        const res = await chrome.storage.local.get([XVC_KEY]);
+        const cur = res && res[XVC_KEY] && typeof res[XVC_KEY] === 'object' ? res[XVC_KEY] : {};
+        return Object.assign({}, XVC_FALLBACK_DEF, cur);
+      } catch (_) {
+        return Object.assign({}, XVC_FALLBACK_DEF);
+      }
     }
-    async function patchPadCfg(p) {
-      const cur = await loadPadCfg();
-      const next = Object.assign({}, cur, p);
-      try { await chrome.storage.local.set({ [PAD_STORE_KEY]: next }); } catch (_) {}
-      try { window.postMessage({ source: 'xcloud-controller-bridge', type: 'XCC_CONFIG_UPDATE', config: next }, '*'); } catch (_) {}
+    async function saveXvcPatch(patch) {
+      const cur = await loadXvcSettings();
+      const next = Object.assign({}, cur, patch);
+      try { await chrome.storage.local.set({ [XVC_KEY]: next }); } catch (_) {}
+      try { window.postMessage({ source: 'xcloud-suite-bridge', type: 'XVC_SETTINGS_UPDATE', settings: next }, '*'); } catch (_) {}
       syncPadTabUi(next);
     }
-    async function syncPadTabUi(preloaded) {
-      const c = preloaded || await loadPadCfg();
-      const en = c.enabled !== false;
-      const vib = c.vibration !== false;
-      const op = Math.round((typeof c.opacity === 'number' ? c.opacity : 0.85) * 100);
-      const sc = Math.round((typeof c.scale === 'number' ? c.scale : 1.0) * 100);
-      const swEn = q('#sw-pad-enable');
-      if (swEn) swEn.classList.toggle('on', en);
-      const swVib = q('#sw-pad-vib');
-      if (swVib) swVib.classList.toggle('on', vib);
-      const rOp = q('#r-pad-op'), vOp = q('#v-pad-op');
-      if (rOp) rOp.value = String(op);
-      if (vOp) vOp.textContent = `${op}%`;
-      const rSc = q('#r-pad-sc'), vSc = q('#v-pad-sc');
-      if (rSc) rSc.value = String(sc);
-      if (vSc) vSc.textContent = `${sc}%`;
-      const lbl = q('#pad-status-lbl');
-      if (lbl) lbl.textContent = en ? 'Aktif' : 'Nonaktif';
 
-      // Sync Credits tab metadata
-      const cp = q('#cred-platform');
-      if (cp) cp.textContent = window.AndroidBridge ? 'Android APK (WebView)' : 'Chrome / Edge MV3';
-      const cu = q('#cred-ua');
-      if (cu) cu.textContent = (currentConfig.uaSpoof === 'tizen' || currentConfig.uaSpoof === 'tizen7') ? 'Tizen 7.0 HQ' : 'Desktop Edge';
-    }
-    syncPadTabUi();
-
-    onTap(q('#sw-pad-enable'), async () => {
-      const cur = await loadPadCfg();
-      await patchPadCfg({ enabled: !(cur.enabled !== false) });
-    });
-    onTap(q('#sw-pad-vib'), async () => {
-      const cur = await loadPadCfg();
-      await patchPadCfg({ vibration: !(cur.vibration !== false) });
-    });
-    onTap(q('#btn-pad-edit'), () => {
-      try { window.postMessage({ source: 'xcloud-controller-bridge', type: 'XCC_TOGGLE_EDIT' }, '*'); } catch (_) {}
-      const btn = q('#btn-pad-edit');
-      if (btn) { btn.textContent = 'Toggled'; setTimeout(() => { btn.textContent = 'Edit Layout'; }, 900); }
-    });
-    onTap(q('#btn-pad-reset'), async () => {
-      try {
-        await chrome.storage.local.remove(PAD_STORE_KEY);
-        window.postMessage({ source: 'xcloud-controller-bridge', type: 'XCC_RESET_LAYOUT' }, '*');
-      } catch (_) {}
-      syncPadTabUi({});
-      const btn = q('#btn-pad-reset');
-      if (btn) { btn.textContent = 'Reset!'; setTimeout(() => { btn.textContent = 'Reset Pro'; }, 900); }
-    });
-    const rPadOp = q('#r-pad-op');
-    if (rPadOp) {
-      rPadOp.addEventListener('input', () => { const v = Number(rPadOp.value)||85; const vo = q('#v-pad-op'); if (vo) vo.textContent = `${v}%`; });
-      rPadOp.addEventListener('change', () => patchPadCfg({ opacity: (Number(rPadOp.value)||85)/100 }));
-    }
-    const rPadSc = q('#r-pad-sc');
-    if (rPadSc) {
-      rPadSc.addEventListener('input', () => { const v = Number(rPadSc.value)||100; const vs = q('#v-pad-sc'); if (vs) vs.textContent = `${v}%`; });
-      rPadSc.addEventListener('change', () => patchPadCfg({ scale: (Number(rPadSc.value)||100)/100 }));
-    }
-    onTap(q('#btn-cred-cookie'), () => {
-      if (window.AndroidBridge && typeof window.AndroidBridge.openCookieEditor === 'function') {
-        window.AndroidBridge.openCookieEditor();
-      } else {
-        const b = q('#btn-cred-cookie');
-        if (b) { b.textContent = 'APK Only'; setTimeout(() => { b.textContent = 'Cookie Editor'; }, 1000); }
+    // Live Auto-Updating GitHub Profile Card (https://github.com/Shereneeeee)
+    const GH_CACHE_KEY = '__xcs_gh_shereneeeee_v1';
+    let ghTimer = null;
+    function renderGhCard(user, repos, updatedAt) {
+      if (!user) return;
+      const av = q('#gh-avatar');
+      if (av && user.avatar_url) av.src = user.avatar_url;
+      const nm = q('#gh-name'); if (nm) nm.textContent = user.name || user.login || 'Shereneeeee';
+      const lg = q('#gh-login'); if (lg) lg.textContent = '@' + (user.login || 'Shereneeeee');
+      const metaParts = [];
+      if (user.location) metaParts.push(user.location);
+      if (user.company) metaParts.push(user.company);
+      const mt = q('#gh-meta'); if (mt) mt.textContent = metaParts.join(' · ') || 'GitHub Developer';
+      const bio = q('#gh-bio');
+      if (bio) {
+        bio.textContent = user.bio || '';
+        bio.style.display = user.bio ? 'block' : 'none';
       }
+      const rp = q('#gh-repos'); if (rp) rp.textContent = String(user.public_repos ?? '–');
+      const fl = q('#gh-followers'); if (fl) fl.textContent = String(user.followers ?? '–');
+      const fg = q('#gh-following'); if (fg) fg.textContent = String(user.following ?? '–');
+      const list = q('#gh-repo-list');
+      if (list && Array.isArray(repos)) {
+        list.innerHTML = '';
+        repos.slice(0, 4).forEach((r) => {
+          const a = document.createElement('a');
+          a.href = r.html_url || 'https://github.com/Shereneeeee';
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,0.03);color:var(--txt);text-decoration:none;font-size:11.5px;';
+          const left = document.createElement('span');
+          left.style.cssText = 'font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+          left.textContent = r.name || 'repo';
+          const right = document.createElement('span');
+          right.style.cssText = 'font-size:10.5px;opacity:.7;white-space:nowrap;';
+          const bits = [];
+          if (r.language) bits.push(r.language);
+          if (typeof r.stargazers_count === 'number') bits.push('★ ' + r.stargazers_count);
+          right.textContent = bits.join(' · ');
+          a.appendChild(left);
+          a.appendChild(right);
+          list.appendChild(a);
+        });
+      }
+      const up = q('#gh-updated');
+      if (up && updatedAt) {
+        const dt = new Date(updatedAt);
+        up.textContent = 'Sync: ' + dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' · Auto 60d';
+      }
+    }
+
+    async function fetchGhProfile(force) {
+      try {
+        const cachedRaw = localStorage.getItem(GH_CACHE_KEY);
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw);
+          if (cached && cached.user) {
+            renderGhCard(cached.user, cached.repos || [], cached.ts);
+            if (!force && (Date.now() - (cached.ts || 0) < 30000)) return;
+          }
+        }
+      } catch (_) {}
+      const btn = q('#gh-refresh');
+      if (btn) btn.textContent = '...';
+      try {
+        const [uRes, rRes] = await Promise.all([
+          fetch('https://api.github.com/users/Shereneeeee', { cache: 'no-store' }),
+          fetch('https://api.github.com/users/Shereneeeee/repos?sort=updated&per_page=4', { cache: 'no-store' })
+        ]);
+        if (uRes.ok) {
+          const user = await uRes.json();
+          const repos = rRes.ok ? await rRes.json() : [];
+          const ts = Date.now();
+          try { localStorage.setItem(GH_CACHE_KEY, JSON.stringify({ user, repos, ts })); } catch (_) {}
+          renderGhCard(user, repos, ts);
+        }
+      } catch (_) {
+        const mt = q('#gh-meta');
+        if (mt && mt.textContent.includes('Memuat')) mt.textContent = 'Offline — gagal memuat GitHub API';
+      } finally {
+        if (btn) btn.textContent = 'Refresh';
+      }
+    }
+
+    async function syncPadTabUi(preloaded) {
+      const c = preloaded || await loadXvcSettings();
+      const setSw = (id, val) => { const el = q(id); if (el) el.classList.toggle('on', Boolean(val)); };
+      setSw('#xvc-enabled', c.enabled);
+      setSw('#xvc-visible', c.visible);
+      setSw('#xvc-edit', c.editMode);
+      setSw('#xvc-snap', c.snapGrid);
+      setSw('#xvc-haptics', c.haptics);
+      setSw('#xvc-zeroblur', c.zeroBlur);
+      setSw('#xvc-afollow', c.adaptiveFollow);
+      setSw('#xvc-awide', c.adaptiveWideZone);
+      setSw('#xvc-kbm', c.keyboardFallback);
+      setSw('#xvc-noscroll', c.preventScrollKeys);
+      setSw('#xvc-hidekbm', c.hideOverlayWhenKbm);
+      const setSel = (id, val) => { const el = q(id); if (el && val) el.value = val; };
+      setSel('#xvc-theme', c.theme);
+      setSel('#xvc-layout', c.layout);
+      setSel('#xvc-sl', c.stickModeLeft);
+      setSel('#xvc-sr', c.stickModeRight);
+      const op = Math.round((Number(c.opacity) || 0.84) * 100);
+      const sc = Math.round((Number(c.scale) || 1.0) * 100);
+      const dz = Math.round((Number(c.deadzone) ?? 0.08) * 100);
+      const sn = Math.round((Number(c.stickSensitivity) || 1.0) * 100);
+      if (q('#xvc-op')) q('#xvc-op').value = String(op);
+      if (q('#xvc-op-v')) q('#xvc-op-v').textContent = `${op}%`;
+      if (q('#xvc-sc')) q('#xvc-sc').value = String(sc);
+      if (q('#xvc-sc-v')) q('#xvc-sc-v').textContent = `${sc}%`;
+      if (q('#xvc-dz')) q('#xvc-dz').value = String(dz);
+      if (q('#xvc-dz-v')) q('#xvc-dz-v').textContent = (dz / 100).toFixed(2);
+      if (q('#xvc-sens')) q('#xvc-sens').value = String(sn);
+      if (q('#xvc-sens-v')) q('#xvc-sens-v').textContent = (sn / 100).toFixed(2) + '×';
+      const st = q('#xvc-status');
+      if (st) st.textContent = c.enabled ? (c.visible ? 'Aktif' : 'Tersembunyi') : 'Mati';
+      if (activeTab === 'credits') fetchGhProfile(false);
+    }
+
+    if (!ghTimer) {
+      ghTimer = setInterval(() => {
+        if (sheetOpen && activeTab === 'credits' && !document.hidden) fetchGhProfile(true);
+      }, 60000);
+    }
+
+    const xvcSwMap = [
+      ['#xvc-enabled', 'enabled'], ['#xvc-visible', 'visible'], ['#xvc-edit', 'editMode'],
+      ['#xvc-snap', 'snapGrid'], ['#xvc-haptics', 'haptics'], ['#xvc-zeroblur', 'zeroBlur'],
+      ['#xvc-afollow', 'adaptiveFollow'], ['#xvc-awide', 'adaptiveWideZone'],
+      ['#xvc-kbm', 'keyboardFallback'], ['#xvc-noscroll', 'preventScrollKeys'],
+      ['#xvc-hidekbm', 'hideOverlayWhenKbm']
+    ];
+    xvcSwMap.forEach(([sel, key]) => {
+      onTap(q(sel), async () => {
+        const cur = await loadXvcSettings();
+        await saveXvcPatch({ [key]: !cur[key] });
+      });
     });
+    [['#xvc-theme', 'theme'], ['#xvc-layout', 'layout'], ['#xvc-sl', 'stickModeLeft'], ['#xvc-sr', 'stickModeRight']].forEach(([sel, key]) => {
+      const el = q(sel);
+      if (el) el.addEventListener('change', () => saveXvcPatch({ [key]: el.value }));
+    });
+    const bindXvcRng = (id, vid, fmt, fn) => {
+      const el = q(id), vEl = q(vid);
+      if (!el) return;
+      el.addEventListener('input', () => { if (vEl) vEl.textContent = fmt(Number(el.value)); });
+      el.addEventListener('change', () => saveXvcPatch(fn(Number(el.value))));
+    };
+    bindXvcRng('#xvc-op', '#xvc-op-v', (v) => `${v}%`, (v) => ({ opacity: v / 100 }));
+    bindXvcRng('#xvc-sc', '#xvc-sc-v', (v) => `${v}%`, (v) => ({ scale: v / 100 }));
+    bindXvcRng('#xvc-dz', '#xvc-dz-v', (v) => (v / 100).toFixed(2), (v) => ({ deadzone: v / 100 }));
+    bindXvcRng('#xvc-sens', '#xvc-sens-v', (v) => (v / 100).toFixed(2) + '×', (v) => ({ stickSensitivity: v / 100 }));
+
+    onTap(q('#xvc-reset'), async () => {
+      const def = Object.assign({}, XVC_FALLBACK_DEF);
+      if (globalThis.XVC_DEFAULT_LAYOUTS) def.positions = globalThis.xvcClone ? globalThis.xvcClone(globalThis.XVC_DEFAULT_LAYOUTS) : globalThis.XVC_DEFAULT_LAYOUTS;
+      try { await chrome.storage.local.set({ [XVC_KEY]: def }); } catch (_) {}
+      syncPadTabUi(def);
+      const btn = q('#xvc-reset');
+      if (btn) { btn.textContent = 'Reset!'; setTimeout(() => { if (btn) btn.textContent = 'Reset Pro'; }, 900); }
+    });
+    onTap(q('#gh-refresh'), () => fetchGhProfile(true));
+    syncPadTabUi();
 
     // Sliders
     const rBr = q('#r-br');
@@ -2395,10 +2565,10 @@
     });
 
     // Tiles
-    q('#t-perf').classList.toggle('on', Boolean(currentConfig.performanceBoost));
-    q('#t-zen').classList.toggle('on', Boolean(currentConfig.zenMode));
-    q('#t-hud').classList.toggle('on', Boolean(currentConfig.showHud && !hudDismissedSession));
-    q('#t-mute').classList.toggle('on', Boolean(currentConfig.muteAudio));
+    q('#t-perf')?.classList.toggle('on', Boolean(currentConfig.performanceBoost));
+    const _tFs = q('#t-fs'); if (_tFs) _tFs.classList.toggle('on', Boolean(document.fullscreenElement));
+    q('#t-hud')?.classList.toggle('on', Boolean(currentConfig.showHud && !hudDismissedSession));
+    const _swSt = q('#sw-stabil'); if (_swSt) _swSt.classList.toggle('on', Boolean(currentConfig.lock1080p && currentConfig.maxBitrateMbps >= 16 && currentConfig.maxBitrateMbps <= 20 && currentConfig.jitterBufferMode === 'balanced'));
 
     // Sliders & Selects
     q('#r-br').value = String(brVal);
@@ -2426,14 +2596,14 @@
     // Switches
     q('#sw-1080').classList.toggle('on', Boolean(currentConfig.lock1080p));
     q('#sw-adapt').classList.toggle('on', Boolean(currentConfig.adaptiveBitrate));
-    q('#sw-watchdog').classList.toggle('on', Boolean(currentConfig.anti1FpsWatchdog));
+    q('#sw-watchdog')?.classList.toggle('on', Boolean(currentConfig.anti1FpsWatchdog));
     q('#sw-edge').classList.toggle('on', Boolean(currentConfig.edgeGuard));
     q('#sw-haptic').classList.toggle('on', Boolean(currentConfig.hapticUi));
     q('#sw-touch').classList.toggle('on', Boolean(currentConfig.lockTouchGestures));
     q('#sw-awake').classList.toggle('on', Boolean(currentConfig.keepAwake));
-    q('#sw-enabled').classList.toggle('on', Boolean(currentConfig.enabled));
-    q('#sw-compact').classList.toggle('on', Boolean(currentConfig.compactHud));
-    q('#sw-region').classList.toggle('on', Boolean(currentConfig.regionBypass));
+    q('#sw-enabled')?.classList.toggle('on', Boolean(currentConfig.enabled));
+    q('#sw-compact')?.classList.toggle('on', Boolean(currentConfig.compactHud));
+    q('#sw-region')?.classList.toggle('on', Boolean(currentConfig.regionBypass));
     const uaBtn = q('#btn-ua-profile');
     if (uaBtn) uaBtn.textContent = (currentConfig.uaSpoof === 'tizen' || currentConfig.uaSpoof === 'tizen7') ? 'Tizen' : 'Edge';
 

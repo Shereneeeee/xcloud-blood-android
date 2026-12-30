@@ -520,6 +520,12 @@ class MainActivity : AppCompatActivity() {
               if (window.__xcsPolyfillLoaded) return;
               window.__xcsPolyfillLoaded = true;
               const prefix = '__xcs_store_';
+              const storageListeners = [];
+              function emitStorageChanged(changes) {
+                storageListeners.forEach(function(fn) {
+                  try { fn(changes, 'local'); } catch (_) {}
+                });
+              }
               window.chrome = window.chrome || {};
               window.chrome.runtime = window.chrome.runtime || {
                 id: 'xcloud-suite-android',
@@ -551,20 +557,35 @@ class MainActivity : AppCompatActivity() {
                     return Promise.resolve(out);
                   },
                   set: function(items, cb) {
+                    const changes = {};
                     Object.keys(items || {}).forEach(function(k) {
+                      let oldVal = undefined;
+                      try { const prev = localStorage.getItem(prefix + k); if (prev != null) oldVal = JSON.parse(prev); } catch (_) {}
                       try { localStorage.setItem(prefix + k, JSON.stringify(items[k])); } catch (_) {}
+                      changes[k] = { oldValue: oldVal, newValue: items[k] };
                     });
+                    emitStorageChanged(changes);
                     if (typeof cb === 'function') { cb(); return; }
                     return Promise.resolve();
                   },
                   remove: function(keys, cb) {
+                    const changes = {};
                     const arr = Array.isArray(keys) ? keys : [keys];
-                    arr.forEach(function(k) { try { localStorage.removeItem(prefix + k); } catch (_) {} });
+                    arr.forEach(function(k) {
+                      let oldVal = undefined;
+                      try { const prev = localStorage.getItem(prefix + k); if (prev != null) oldVal = JSON.parse(prev); } catch (_) {}
+                      try { localStorage.removeItem(prefix + k); } catch (_) {}
+                      changes[k] = { oldValue: oldVal, newValue: undefined };
+                    });
+                    emitStorageChanged(changes);
                     if (typeof cb === 'function') { cb(); return; }
                     return Promise.resolve();
                   }
                 },
-                onChanged: { addListener: function() {}, removeListener: function() {} }
+                onChanged: {
+                  addListener: function(fn) { if (typeof fn === 'function' && storageListeners.indexOf(fn) === -1) storageListeners.push(fn); },
+                  removeListener: function(fn) { const i = storageListeners.indexOf(fn); if (i !== -1) storageListeners.splice(i, 1); }
+                }
               };
             })();
         """.trimIndent()
@@ -607,7 +628,7 @@ class MainActivity : AppCompatActivity() {
 
     inner class AndroidBridge(private val ctx: Context) {
         @JavascriptInterface
-        fun getAppVersion(): String = "5.9.0"
+        fun getAppVersion(): String = "6.0.0"
 
         @JavascriptInterface
         fun getUaMode(): String = getSavedUaMode()
