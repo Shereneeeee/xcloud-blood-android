@@ -11,8 +11,8 @@ android {
         applicationId = "com.xcloudsuite.blood"
         minSdk = 26
         targetSdk = 34
-        versionCode = 65
-        versionName = "6.2.1"
+        versionCode = 66
+        versionName = "6.2.2"
     }
 
     buildTypes {

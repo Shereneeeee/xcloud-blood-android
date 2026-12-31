@@ -106,10 +106,10 @@ class MainActivity : AppCompatActivity() {
             val o = arr.optJSONObject(i) ?: continue
             if (o.optString("id") == wantedId) { chosen = o; break }
         }
-        if (chosen == null) chosen = arr.getJSONObject(0)
-        activeProfileId = chosen.optString("id", "default_p1")
-        activeProfileName = chosen.optString("name", "Utama")
-        activeClientBuild = chosen.optString("build", "94.0.4606.31")
+        val picked: JSONObject = chosen ?: arr.getJSONObject(0)
+        activeProfileId = picked.optString("id", "default_p1")
+        activeProfileName = picked.optString("name", "Utama")
+        activeClientBuild = picked.optString("build", "94.0.4606.31")
     }
 
     private fun uaTizenForProfile(): String =
@@ -782,7 +782,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "6.2.1"
+        @JavascriptInterface fun getAppVersion(): String = "6.2.2"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() { runOnUiThread { showProfilePickerDialog() } }
         @JavascriptInterface fun saveScreenshot(dataUrl: String, fileName: String): Boolean = savePngToGallery(dataUrl, fileName)
@@ -808,7 +808,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.2.1")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.2.2")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -818,7 +818,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.2.1")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.2.2")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {
