@@ -118,13 +118,13 @@ class MainActivity : AppCompatActivity() {
             put("avatarPath", "")
         }
         val arr = JSONArray().put(defObj)
-        gp.edit().putString(keyProfiles, arr.toString()).putString(keyActiveProfile, "default_p1").apply()
+        gp.edit().putString(keyProfiles, arr.toString()).putString(keyActiveProfile, "default_p1").commit()
         return arr
     }
 
     private fun saveProfilesArray(arr: JSONArray) {
         val gp = getSharedPreferences(globalPrefsName, Context.MODE_PRIVATE)
-        gp.edit().putString(keyProfiles, arr.toString()).apply()
+        gp.edit().putString(keyProfiles, arr.toString()).commit()
     }
 
     private fun loadActiveProfileMeta() {
@@ -495,7 +495,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun switchToProfileAndRestart(profileId: String) {
         val gp = getSharedPreferences(globalPrefsName, Context.MODE_PRIVATE)
-        gp.edit().putString(keyActiveProfile, profileId).apply()
+        gp.edit().putString(keyActiveProfile, profileId).commit()
         val restartIntent = packageManager.getLaunchIntentForPackage(packageName)
         if (restartIntent != null) {
             restartIntent.putExtra(extraSkipProfileGate, true)
@@ -1464,7 +1464,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "7.1.1"
+        @JavascriptInterface fun getAppVersion(): String = "7.2.0"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -1495,7 +1495,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.1.1")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.2.0")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -1505,7 +1505,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.1.1")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.2.0")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {
