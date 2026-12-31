@@ -300,7 +300,7 @@ class MainActivity : AppCompatActivity() {
             Color.parseColor(activeProfileColor)
             activeProfileColor
         } catch (_: Exception) {
-            "#22C55E"
+            "#3B82F6"
         }
         val accentColor = Color.parseColor(accentHex)
 
@@ -310,115 +310,163 @@ class MainActivity : AppCompatActivity() {
         profileIntroOverlay.scaleY = 1f
         profileIntroOverlay.visibility = View.VISIBLE
 
-        val centerCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-        }
-
-        // Stack: Expanding pulse ring + rotating halo border + profile avatar (PFP / initial)
-        val avatarStage = FrameLayout(this)
-
-        val pulseRing = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(2), accentColor)
-            }
-            alpha = 0.85f
-            scaleX = 0.72f
-            scaleY = 0.72f
-        }
-        avatarStage.addView(
-            pulseRing,
-            FrameLayout.LayoutParams(dp(122), dp(122), Gravity.CENTER)
+        // Latar atmosfer radial ala PS5 (biru midnight gelap + pendar lembut)
+        val ambientBg = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.argb(255, 10, 22, 46),
+                Color.argb(255, 5, 10, 20),
+                Color.argb(255, 3, 5, 10)
+            )
         )
+        profileIntroOverlay.background = ambientBg
 
-        val haloFrame = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(24).toFloat()
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(2), accentColor)
-            }
-            alpha = 0f
-            rotation = -18f
-            scaleX = 0.85f
-            scaleY = 0.85f
-        }
-        avatarStage.addView(
-            haloFrame,
-            FrameLayout.LayoutParams(dp(116), dp(116), Gravity.CENTER)
+        // Partikel cahaya bokeh lembut bergerak naik perlahan (hardware-accelerated)
+        val particleLayer = FrameLayout(this)
+        val dm = resources.displayMetrics
+        val wPx = if (dm.widthPixels > 0) dm.widthPixels else 1920
+        val hPx = if (dm.heightPixels > 0) dm.heightPixels else 1080
+        val particleSpecs = listOf(
+            Triple(0.14f, 0.72f, 10),
+            Triple(0.28f, 0.85f, 6),
+            Triple(0.42f, 0.68f, 8),
+            Triple(0.58f, 0.82f, 12),
+            Triple(0.73f, 0.75f, 7),
+            Triple(0.86f, 0.88f, 9),
+            Triple(0.22f, 0.40f, 5),
+            Triple(0.78f, 0.36f, 6)
         )
-
-        val avatarView = buildProfileAvatarView(
-            activeProfileName,
-            accentHex,
-            activeProfileAvatarPath,
-            100,
-            isCurrent = true
-        ).apply {
-            alpha = 0f
-            scaleX = 0.76f
-            scaleY = 0.76f
-        }
-        avatarStage.addView(
-            avatarView,
-            FrameLayout.LayoutParams(dp(100), dp(100), Gravity.CENTER)
-        )
-
-        centerCol.addView(
-            avatarStage,
-            LinearLayout.LayoutParams(dp(168), dp(168))
-        )
-
-        val nameTv = TextView(this).apply {
-            text = activeProfileName
-            setTextColor(Color.WHITE)
-            textSize = 23f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            alpha = 0f
-            translationY = dp(16).toFloat()
-            setPadding(0, dp(6), 0, 0)
-        }
-        centerCol.addView(nameTv)
-
-        val statusTv = TextView(this).apply {
-            text = "MEMUAT SESI  •  CLIENT TERISOLASI"
-            setTextColor(accentColor)
-            textSize = 10.5f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            letterSpacing = 0.14f
-            alpha = 0f
-            translationY = dp(10).toFloat()
-            setPadding(0, dp(6), 0, dp(14))
-        }
-        centerCol.addView(statusTv)
-
-        val beamTrack = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#26FFFFFF"))
-                cornerRadius = dp(3).toFloat()
+        for ((idx, spec) in particleSpecs.withIndex()) {
+            val (rx, ry, sizeDp) = spec
+            val dot = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (idx % 2 == 0) accentColor else Color.parseColor("#FF93C5FD"))
+                }
+                alpha = 0f
+                translationX = wPx * rx
+                translationY = hPx * ry
             }
+            particleLayer.addView(dot, FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp)))
+            dot.animate()
+                .alpha(0.32f)
+                .translationY(hPx * (ry - 0.24f))
+                .setStartDelay((idx * 70L))
+                .setDuration(1550L)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .start()
         }
-        val beamFill = View(this).apply {
-            background = GradientDrawable().apply {
-                setColor(accentColor)
-                cornerRadius = dp(3).toFloat()
-            }
-            pivotX = 0f
-            scaleX = 0f
-        }
-        beamTrack.addView(
-            beamFill,
+        profileIntroOverlay.addView(
+            particleLayer,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-        centerCol.addView(beamTrack, LinearLayout.LayoutParams(dp(190), dp(3)))
+
+        // Pendar halo lembut di belakang foto profil
+        val glowView = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dp(145).toFloat()
+                colors = intArrayOf(
+                    Color.argb(125, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
+                    Color.argb(0, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+                )
+            }
+            alpha = 0f
+            scaleX = 0.7f
+            scaleY = 0.7f
+        }
+        profileIntroOverlay.addView(
+            glowView,
+            FrameLayout.LayoutParams(dp(290), dp(290), Gravity.CENTER).apply {
+                bottomMargin = dp(42)
+            }
+        )
+
+        val centerCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+        }
+
+        val avatarView = buildProfileAvatarView(
+            activeProfileName,
+            accentHex,
+            activeProfileAvatarPath,
+            106,
+            isCurrent = true
+        ).apply {
+            alpha = 0f
+            scaleX = 0.80f
+            scaleY = 0.80f
+        }
+        centerCol.addView(
+            avatarView,
+            LinearLayout.LayoutParams(dp(106), dp(106)).apply {
+                bottomMargin = dp(18)
+            }
+        )
+
+        val welcomeTv = TextView(this).apply {
+            text = "Selamat datang,"
+            setTextColor(Color.parseColor("#FFB8C7E0"))
+            textSize = 15f
+            gravity = Gravity.CENTER
+            letterSpacing = 0.06f
+            alpha = 0f
+            translationY = dp(12).toFloat()
+        }
+        centerCol.addView(welcomeTv)
+
+        val nameTv = TextView(this).apply {
+            text = activeProfileName
+            setTextColor(Color.WHITE)
+            textSize = 29f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            alpha = 0f
+            translationY = dp(16).toFloat()
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        centerCol.addView(nameTv)
+
+        val statusTv = TextView(this).apply {
+            text = "Menyiapkan sesi Xbox Cloud Gaming..."
+            setTextColor(Color.parseColor("#FF8FA8CE"))
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            letterSpacing = 0.04f
+            alpha = 0f
+            translationY = dp(8).toFloat()
+            setPadding(0, 0, 0, dp(16))
+        }
+        centerCol.addView(statusTv)
+
+        val barTrack = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#2AFFFFFF"))
+                cornerRadius = dp(4).toFloat()
+            }
+        }
+        val barFill = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(4).toFloat()
+            }
+            pivotX = 0f
+            scaleX = 0f
+        }
+        barTrack.addView(
+            barFill,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        centerCol.addView(barTrack, LinearLayout.LayoutParams(dp(180), dp(3)))
 
         profileIntroOverlay.addView(
             centerCol,
@@ -428,28 +476,27 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // Jalankan rangkaian animasi futuristik 60 FPS (hardware-accelerated)
         val decel = DecelerateInterpolator()
         val smooth = AccelerateDecelerateInterpolator()
 
-        pulseRing.animate()
-            .scaleX(1.52f).scaleY(1.52f)
-            .alpha(0f)
-            .setDuration(950L)
-            .setInterpolator(decel)
-            .start()
-
-        haloFrame.animate()
-            .alpha(0.75f)
-            .rotation(0f)
-            .scaleX(1f).scaleY(1f)
-            .setDuration(520L)
+        glowView.animate()
+            .alpha(1f)
+            .scaleX(1.12f).scaleY(1.12f)
+            .setDuration(900L)
             .setInterpolator(smooth)
             .start()
 
         avatarView.animate()
             .alpha(1f)
             .scaleX(1f).scaleY(1f)
+            .setDuration(560L)
+            .setInterpolator(decel)
+            .start()
+
+        welcomeTv.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(160L)
             .setDuration(460L)
             .setInterpolator(decel)
             .start()
@@ -457,31 +504,31 @@ class MainActivity : AppCompatActivity() {
         nameTv.animate()
             .alpha(1f)
             .translationY(0f)
-            .setStartDelay(120L)
-            .setDuration(420L)
+            .setStartDelay(260L)
+            .setDuration(520L)
             .setInterpolator(decel)
             .start()
 
         statusTv.animate()
-            .alpha(0.92f)
+            .alpha(0.9f)
             .translationY(0f)
-            .setStartDelay(220L)
-            .setDuration(420L)
+            .setStartDelay(380L)
+            .setDuration(460L)
             .setInterpolator(decel)
             .start()
 
-        beamFill.animate()
+        barFill.animate()
             .scaleX(1f)
-            .setStartDelay(180L)
-            .setDuration(980L)
+            .setStartDelay(240L)
+            .setDuration(1350L)
             .setInterpolator(smooth)
             .start()
 
         profileIntroOverlay.postDelayed({
             profileIntroOverlay.animate()
                 .alpha(0f)
-                .scaleX(1.05f).scaleY(1.05f)
-                .setDuration(320L)
+                .scaleX(1.04f).scaleY(1.04f)
+                .setDuration(380L)
                 .setInterpolator(decel)
                 .withEndAction {
                     profileIntroOverlay.visibility = View.GONE
@@ -490,7 +537,7 @@ class MainActivity : AppCompatActivity() {
                     profileIntroOverlay.alpha = 1f
                 }
                 .start()
-        }, 1250L)
+        }, 1680L)
     }
 
     private fun switchToProfileAndRestart(profileId: String) {
@@ -1464,7 +1511,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "7.2.0"
+        @JavascriptInterface fun getAppVersion(): String = "7.3.0"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -1495,7 +1542,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.2.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.3.0")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -1505,7 +1552,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.2.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.3.0")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {

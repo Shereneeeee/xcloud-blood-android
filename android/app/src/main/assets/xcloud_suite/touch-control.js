@@ -220,35 +220,54 @@
     touchTimestamp();
   }
 
-  const origGetGamepads = typeof navigator.getGamepads === 'function'
-    ? navigator.getGamepads.bind(navigator)
-    : () => [];
+  const origProtoGetGamepads = (typeof Navigator !== 'undefined' && Navigator.prototype && typeof Navigator.prototype.getGamepads === 'function')
+    ? Navigator.prototype.getGamepads
+    : (typeof navigator.getGamepads === 'function' ? navigator.getGamepads : () => []);
+
+  function xctGetGamepadsWrapper() {
+    const list = [];
+    try {
+      const real = origProtoGetGamepads.call(navigator);
+      if (real) {
+        for (let i = 0; i < real.length; i++) {
+          const g = real[i] || null;
+          if (g && g !== virtualGamepad) list.push(g);
+        }
+      }
+    } catch (_) {}
+    if (cfg.enabled) {
+      virtualGamepad.connected = true;
+      virtualGamepad.index = 0;
+      const out = [virtualGamepad];
+      for (let i = 0; i < list.length; i++) out.push(list[i]);
+      return out;
+    }
+    virtualGamepad.connected = false;
+    return list;
+  }
 
   try {
-    navigator.getGamepads = function () {
-      const list = [];
-      try {
-        const real = origGetGamepads();
-        if (real) {
-          for (let i = 0; i < real.length; i++) list.push(real[i] || null);
-        }
-      } catch (_) {}
-      if (cfg.enabled) {
-        virtualGamepad.connected = true;
-        if (!list.length) {
-          list[0] = virtualGamepad;
-        } else if (!list[0]) {
-          list[0] = virtualGamepad;
-        } else {
-          const free = list.indexOf(null);
-          virtualGamepad.index = free !== -1 ? free : list.length;
-          list[virtualGamepad.index] = virtualGamepad;
-        }
-      } else {
-        virtualGamepad.connected = false;
-      }
-      return list;
-    };
+    Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
+      writable: true,
+      value: xctGetGamepadsWrapper
+    });
+  } catch (_) {
+    try { navigator.getGamepads = xctGetGamepadsWrapper; } catch (_) {}
+  }
+  try {
+    if (typeof Navigator !== 'undefined' && Navigator.prototype) {
+      Object.defineProperty(Navigator.prototype, 'getGamepads', {
+        configurable: true,
+        writable: true,
+        value: xctGetGamepadsWrapper
+      });
+    }
+  } catch (_) {}
+  try {
+    if (typeof navigator.webkitGetGamepads === 'function') {
+      navigator.webkitGetGamepads = xctGetGamepadsWrapper;
+    }
   } catch (_) {}
 
   function emitGamepadEvent(type) {
@@ -815,6 +834,10 @@
     const active = isStreamActiveNow();
     if (active !== lastStreamState) {
       lastStreamState = active;
+      if (active && cfg.enabled) {
+        emitGamepadEvent('gamepadconnected');
+        touchTimestamp();
+      }
       notify();
     }
     if (layerEl) {

@@ -1032,8 +1032,8 @@
 
   // FIX_60FPS_SMOOTH_V59: Floor >= 28ms agar frame 60 FPS (16.67ms) tidak kelaparan buffer & menyebabkan packet loss/stutter
   function getJitterTargetSeconds(mode) {
-    if (mode === 'low_latency') return 0.028;
-    if (mode === 'balanced') return 0.045;
+    if (mode === 'low_latency') return 0.036;
+    if (mode === 'balanced') return 0.052;
     if (mode === 'stable') return 0.085;
     return null;
   }
