@@ -1626,6 +1626,10 @@
               <button type="button" class="sw" id="xct-visible" aria-label="Tampilkan di Layar"></button>
             </div>
             <div class="row">
+              <div>Hanya Saat Masuk Stream</div>
+              <button type="button" class="sw" id="xct-stream-only" aria-label="Hanya Saat Masuk Stream"></button>
+            </div>
+            <div class="row">
               <div>Analog Kiri Ikut Jari (Floating)</div>
               <button type="button" class="sw" id="xct-fl-left" aria-label="Analog Kiri Ikut Jari"></button>
             </div>
@@ -2293,6 +2297,7 @@
       const setSw = (id, val) => { const el = q(id); if (el) el.classList.toggle('on', Boolean(val)); };
       setSw('#xct-enabled', c.enabled);
       setSw('#xct-visible', c.visible);
+      setSw('#xct-stream-only', c.onlyInStream !== false);
       setSw('#xct-fl-left', c.floatingLeft);
       setSw('#xct-fl-right', c.floatingRight);
       setSw('#xct-edit', c.editMode);
@@ -2318,6 +2323,7 @@
       if (st) {
         if (!c.enabled) st.textContent = 'Touch Control dimatikan.';
         else if (!c.visible) st.textContent = 'Overlay disembunyikan (emulator tetap aktif).';
+        else if (c.onlyInStream !== false && getTouchApi() && !getTouchApi().isStreamActive()) st.textContent = 'Siaga — tombol muncul otomatis saat masuk stream game.';
         else if (!c.floatingLeft && !c.floatingRight) st.textContent = 'Analog kiri & kanan terkunci di posisi tetap.';
         else st.textContent = `Floating aktif: ${c.floatingLeft ? 'Kiri' : ''}${c.floatingLeft && c.floatingRight ? ' & ' : ''}${c.floatingRight ? 'Kanan' : ''}`;
       }
@@ -2333,6 +2339,7 @@
     const xctSwMap = [
       ['#xct-enabled', 'enabled'],
       ['#xct-visible', 'visible'],
+      ['#xct-stream-only', 'onlyInStream'],
       ['#xct-fl-left', 'floatingLeft'],
       ['#xct-fl-right', 'floatingRight'],
       ['#xct-edit', 'editMode'],

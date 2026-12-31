@@ -27,6 +27,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -62,8 +64,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var cookieBtn: TextView
     private lateinit var profileGateOverlay: FrameLayout
+    private lateinit var profileIntroOverlay: FrameLayout
     private lateinit var activeProfileId: String
     private lateinit var activeProfileName: String
+    private lateinit var activeProfileColor: String
+    private lateinit var activeProfileAvatarPath: String
     private lateinit var activeClientBuild: String
 
     private var hasLoadedXbox = false
@@ -137,6 +142,8 @@ class MainActivity : AppCompatActivity() {
         val picked: JSONObject = chosen ?: arr.getJSONObject(0)
         activeProfileId = picked.optString("id", "default_p1")
         activeProfileName = picked.optString("name", "Utama")
+        activeProfileColor = picked.optString("color", "#22C55E")
+        activeProfileAvatarPath = picked.optString("avatarPath", "")
         activeClientBuild = picked.optString("build", "94.0.4606.31")
     }
 
@@ -250,23 +257,240 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        // Overlay animasi masuk profil futuristik & profesional
+        profileIntroOverlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#FF07090D"))
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+        }
+        root.addView(
+            profileIntroOverlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
         setContentView(root)
 
         val skipGate = intent?.getBooleanExtra(extraSkipProfileGate, false) ?: false
         if (skipGate) {
             profileGateOverlay.visibility = View.GONE
-            enterXboxNow()
+            enterXboxNow(playIntro = true)
         } else {
             showNetflixProfileGate(allowClose = false)
         }
     }
 
-    private fun enterXboxNow() {
+    private fun enterXboxNow(playIntro: Boolean = true) {
         profileGateOverlay.visibility = View.GONE
         if (!hasLoadedXbox) {
             hasLoadedXbox = true
             loadXboxWithSavedRegion()
         }
+        if (playIntro) {
+            playFuturisticProfileIntro()
+        }
+    }
+
+    private fun playFuturisticProfileIntro() {
+        loadActiveProfileMeta()
+        val accentHex = try {
+            Color.parseColor(activeProfileColor)
+            activeProfileColor
+        } catch (_: Exception) {
+            "#22C55E"
+        }
+        val accentColor = Color.parseColor(accentHex)
+
+        profileIntroOverlay.removeAllViews()
+        profileIntroOverlay.alpha = 1f
+        profileIntroOverlay.scaleX = 1f
+        profileIntroOverlay.scaleY = 1f
+        profileIntroOverlay.visibility = View.VISIBLE
+
+        val centerCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+
+        // Stack: Expanding pulse ring + rotating halo border + profile avatar (PFP / initial)
+        val avatarStage = FrameLayout(this)
+
+        val pulseRing = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(2), accentColor)
+            }
+            alpha = 0.85f
+            scaleX = 0.72f
+            scaleY = 0.72f
+        }
+        avatarStage.addView(
+            pulseRing,
+            FrameLayout.LayoutParams(dp(122), dp(122), Gravity.CENTER)
+        )
+
+        val haloFrame = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(2), accentColor)
+            }
+            alpha = 0f
+            rotation = -18f
+            scaleX = 0.85f
+            scaleY = 0.85f
+        }
+        avatarStage.addView(
+            haloFrame,
+            FrameLayout.LayoutParams(dp(116), dp(116), Gravity.CENTER)
+        )
+
+        val avatarView = buildProfileAvatarView(
+            activeProfileName,
+            accentHex,
+            activeProfileAvatarPath,
+            100,
+            isCurrent = true
+        ).apply {
+            alpha = 0f
+            scaleX = 0.76f
+            scaleY = 0.76f
+        }
+        avatarStage.addView(
+            avatarView,
+            FrameLayout.LayoutParams(dp(100), dp(100), Gravity.CENTER)
+        )
+
+        centerCol.addView(
+            avatarStage,
+            LinearLayout.LayoutParams(dp(168), dp(168))
+        )
+
+        val nameTv = TextView(this).apply {
+            text = activeProfileName
+            setTextColor(Color.WHITE)
+            textSize = 23f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            alpha = 0f
+            translationY = dp(16).toFloat()
+            setPadding(0, dp(6), 0, 0)
+        }
+        centerCol.addView(nameTv)
+
+        val statusTv = TextView(this).apply {
+            text = "MEMUAT SESI  •  CLIENT TERISOLASI"
+            setTextColor(accentColor)
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            letterSpacing = 0.14f
+            alpha = 0f
+            translationY = dp(10).toFloat()
+            setPadding(0, dp(6), 0, dp(14))
+        }
+        centerCol.addView(statusTv)
+
+        val beamTrack = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#26FFFFFF"))
+                cornerRadius = dp(3).toFloat()
+            }
+        }
+        val beamFill = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(accentColor)
+                cornerRadius = dp(3).toFloat()
+            }
+            pivotX = 0f
+            scaleX = 0f
+        }
+        beamTrack.addView(
+            beamFill,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        centerCol.addView(beamTrack, LinearLayout.LayoutParams(dp(190), dp(3)))
+
+        profileIntroOverlay.addView(
+            centerCol,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        // Jalankan rangkaian animasi futuristik 60 FPS (hardware-accelerated)
+        val decel = DecelerateInterpolator()
+        val smooth = AccelerateDecelerateInterpolator()
+
+        pulseRing.animate()
+            .scaleX(1.52f).scaleY(1.52f)
+            .alpha(0f)
+            .setDuration(950L)
+            .setInterpolator(decel)
+            .start()
+
+        haloFrame.animate()
+            .alpha(0.75f)
+            .rotation(0f)
+            .scaleX(1f).scaleY(1f)
+            .setDuration(520L)
+            .setInterpolator(smooth)
+            .start()
+
+        avatarView.animate()
+            .alpha(1f)
+            .scaleX(1f).scaleY(1f)
+            .setDuration(460L)
+            .setInterpolator(decel)
+            .start()
+
+        nameTv.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(120L)
+            .setDuration(420L)
+            .setInterpolator(decel)
+            .start()
+
+        statusTv.animate()
+            .alpha(0.92f)
+            .translationY(0f)
+            .setStartDelay(220L)
+            .setDuration(420L)
+            .setInterpolator(decel)
+            .start()
+
+        beamFill.animate()
+            .scaleX(1f)
+            .setStartDelay(180L)
+            .setDuration(980L)
+            .setInterpolator(smooth)
+            .start()
+
+        profileIntroOverlay.postDelayed({
+            profileIntroOverlay.animate()
+                .alpha(0f)
+                .scaleX(1.05f).scaleY(1.05f)
+                .setDuration(320L)
+                .setInterpolator(decel)
+                .withEndAction {
+                    profileIntroOverlay.visibility = View.GONE
+                    profileIntroOverlay.scaleX = 1f
+                    profileIntroOverlay.scaleY = 1f
+                    profileIntroOverlay.alpha = 1f
+                }
+                .start()
+        }, 1250L)
     }
 
     private fun switchToProfileAndRestart(profileId: String) {
@@ -327,6 +551,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         saveProfilesArray(arr)
+        if (profileId == activeProfileId) {
+            activeProfileAvatarPath = avatarPath
+        }
     }
 
     private fun launchImagePicker(requestCode: Int) {
@@ -1237,7 +1464,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "7.0.0"
+        @JavascriptInterface fun getAppVersion(): String = "7.1.1"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -1268,7 +1495,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.0.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.1.1")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -1278,7 +1505,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.0.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.1.1")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {

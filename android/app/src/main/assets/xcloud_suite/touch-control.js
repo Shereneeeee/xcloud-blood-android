@@ -13,41 +13,43 @@
   // Percentage coordinates (center of each control relative to viewport width/height)
   const PRESET_POSITIONS = {
     standard: {
-      lt: [10, 12], lb: [21, 12],
-      rb: [79, 12], rt: [90, 12],
-      view: [38, 9], guide: [50, 9], menu: [62, 9],
-      lstick: [17, 54], l3: [10, 36], dpad: [24, 78],
-      rstick: [77, 74], r3: [89, 44], abxy: [88, 68]
+      lt: [10, 13], lb: [21, 13],
+      rb: [79, 13], rt: [90, 13],
+      view: [39, 11], guide: [50, 11], menu: [61, 11],
+      lstick: [16, 48], l3: [9, 31], dpad: [24, 76],
+      rstick: [74, 74], r3: [88, 36], abxy: [88, 66]
     },
     compact: {
-      lt: [9, 11], lb: [19, 11],
-      rb: [81, 11], rt: [91, 11],
-      view: [40, 8], guide: [50, 8], menu: [60, 8],
-      lstick: [15, 58], l3: [9, 40], dpad: [22, 81],
-      rstick: [79, 77], r3: [90, 48], abxy: [89, 71]
+      lt: [9, 12], lb: [19, 12],
+      rb: [81, 12], rt: [91, 12],
+      view: [41, 10], guide: [50, 10], menu: [59, 10],
+      lstick: [15, 50], l3: [8.5, 33], dpad: [23, 76],
+      rstick: [75, 75], r3: [89, 38], abxy: [89, 66]
     },
     shooter: {
-      lt: [10, 13], lb: [22, 13],
-      rb: [78, 13], rt: [90, 26],
-      view: [38, 8], guide: [50, 8], menu: [62, 8],
-      lstick: [16, 56], l3: [9, 36], dpad: [24, 80],
-      rstick: [76, 62], r3: [89, 46], abxy: [88, 76]
+      lt: [10, 13], lb: [21, 13],
+      rb: [79, 13], rt: [89, 24],
+      view: [39, 10], guide: [50, 10], menu: [61, 10],
+      lstick: [15, 49], l3: [9, 32], dpad: [23, 76],
+      rstick: [73, 60], r3: [88, 41], abxy: [88, 72]
     }
   };
 
   const DEFAULT_CFG = {
     enabled: true,
     visible: true,
+    onlyInStream: true,    // Only show overlay inside active game stream (or Edit Mode)
     floatingLeft: false,   // STRICTLY FIXED by default (never moves/follows finger)
     floatingRight: false,  // STRICTLY FIXED by default
     editMode: false,
     haptics: true,
     opacity: 0.78,
-    scale: 1.0,
+    scale: 0.95,
     deadzone: 0.08,
     sensitivity: 1.0,
     preset: 'standard',
     theme: 'xbox',
+    positionsVersion: 2,
     positions: clone(PRESET_POSITIONS.standard)
   };
 
@@ -107,6 +109,7 @@
           const out = Object.assign({}, DEFAULT_CFG, p);
           out.enabled = p.enabled === false ? false : true;
           out.visible = p.visible === false ? false : true;
+          out.onlyInStream = p.onlyInStream === false ? false : true;
           out.floatingLeft = p.floatingLeft === true;
           out.floatingRight = p.floatingRight === true;
           out.editMode = p.editMode === true;
@@ -118,7 +121,8 @@
           out.preset = PRESET_POSITIONS[p.preset] ? p.preset : 'standard';
           out.theme = THEMES[p.theme] ? p.theme : 'xbox';
           const basePos = clone(PRESET_POSITIONS[out.preset]);
-          if (p.positions && typeof p.positions === 'object') {
+          out.positionsVersion = 2;
+          if (Number(p.positionsVersion || 0) >= 2 && p.positions && typeof p.positions === 'object') {
             Object.keys(basePos).forEach((k) => {
               const pair = p.positions[k];
               if (Array.isArray(pair) && pair.length === 2 && isFinite(pair[0]) && isFinite(pair[1])) {
@@ -297,7 +301,7 @@
         border-color: ${t.activeBorder};
         transform: translate(-50%, -50%) scale(${(cfg.scale * 0.94).toFixed(3)});
       }
-      .shoulder { width: 82px; height: 36px; font-size: 13px; border-radius: 12px; }
+      .shoulder { width: 74px; height: 32px; font-size: 12px; border-radius: 11px; }
       .mini { width: 34px; height: 34px; font-size: 11px; border-radius: 50%; }
       .stick-btn { width: 46px; height: 30px; font-size: 11.5px; border-radius: 10px; }
       .guide-btn {
@@ -307,7 +311,7 @@
 
       /* Analog Stick */
       .stick-zone {
-        width: 112px; height: 112px; border-radius: 50%;
+        width: 96px; height: 96px; border-radius: 50%;
         border: 1.5px solid ${t.ring};
         background: rgba(12, 16, 22, 0.24);
         display: flex; align-items: center; justify-content: center;
@@ -319,7 +323,7 @@
       .stick-zone::after { width: 1px; height: 100%; }
       .stick-knob {
         position: relative; z-index: 2;
-        width: 48px; height: 48px; border-radius: 50%;
+        width: 42px; height: 42px; border-radius: 50%;
         background: ${t.knob};
         border: 2px solid rgba(255, 255, 255, 0.45);
         box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
@@ -333,24 +337,24 @@
 
       /* ABXY Diamond */
       .abxy {
-        width: 132px; height: 132px;
+        width: 112px; height: 112px;
         position: relative;
       }
       .abxy-btn {
-        position: absolute; width: 44px; height: 44px; border-radius: 13px;
+        position: absolute; width: 38px; height: 38px; border-radius: 12px;
         display: flex; align-items: center; justify-content: center;
         background: ${t.bg}; border: 1.8px solid ${t.border};
         font-size: 15px; font-weight: 800; color: ${t.text};
       }
-      .abxy-btn.a { left: 44px; bottom: 0; border-color: rgba(74, 222, 128, 0.65); color: #4ade80; }
-      .abxy-btn.b { right: 0; top: 44px; border-color: rgba(248, 113, 113, 0.65); color: #f87171; }
-      .abxy-btn.x { left: 0; top: 44px; border-color: rgba(96, 165, 250, 0.65); color: #60a5fa; }
-      .abxy-btn.y { left: 44px; top: 0; border-color: rgba(251, 191, 36, 0.65); color: #fbbf24; }
+      .abxy-btn.a { left: 37px; bottom: 0; border-color: rgba(74, 222, 128, 0.65); color: #4ade80; }
+      .abxy-btn.b { right: 0; top: 37px; border-color: rgba(248, 113, 113, 0.65); color: #f87171; }
+      .abxy-btn.x { left: 0; top: 37px; border-color: rgba(96, 165, 250, 0.65); color: #60a5fa; }
+      .abxy-btn.y { left: 37px; top: 0; border-color: rgba(251, 191, 36, 0.65); color: #fbbf24; }
       .abxy-btn.active { background: ${t.active}; transform: scale(0.92); }
 
       /* D-Pad */
       .dpad {
-        width: 112px; height: 112px; position: relative;
+        width: 96px; height: 96px; position: relative;
         display: flex; align-items: center; justify-content: center;
       }
       .dpad-arm {
@@ -358,10 +362,10 @@
         display: flex; align-items: center; justify-content: center;
         color: ${t.text}; font-size: 12px; border-radius: 8px; pointer-events: none;
       }
-      .dpad-arm.up { width: 34px; height: 34px; top: 2px; left: 39px; }
-      .dpad-arm.down { width: 34px; height: 34px; bottom: 2px; left: 39px; }
-      .dpad-arm.left { width: 34px; height: 34px; left: 2px; top: 39px; }
-      .dpad-arm.right { width: 34px; height: 34px; right: 2px; top: 39px; }
+      .dpad-arm.up { width: 30px; height: 30px; top: 2px; left: 33px; }
+      .dpad-arm.down { width: 30px; height: 30px; bottom: 2px; left: 33px; }
+      .dpad-arm.left { width: 30px; height: 30px; left: 2px; top: 33px; }
+      .dpad-arm.right { width: 30px; height: 30px; right: 2px; top: 33px; }
       .dpad-arm.active { background: ${t.active}; border-color: ${t.activeBorder}; }
 
       .edit-banner {
@@ -622,7 +626,7 @@
       try { el.setPointerCapture(e.pointerId); } catch (_) {}
 
       const rect = el.getBoundingClientRect();
-      st.radius = Math.max(30, (rect.width * 0.38));
+      st.radius = Math.max(26, (rect.width * 0.38));
 
       if (isFloating()) {
         // Floating ON: recenter ring to touch point
@@ -664,12 +668,54 @@
     return el;
   }
 
+  let lastStreamState = false;
+  function isStreamActiveNow() {
+    try {
+      const path = (location.pathname || '').toLowerCase();
+      if (path.indexOf('/play/launch/') !== -1) return true;
+      const vids = document.querySelectorAll('video');
+      for (let i = 0; i < vids.length; i++) {
+        const v = vids[i];
+        if (!v) continue;
+        const r = v.getBoundingClientRect();
+        if (r.width >= 300 && r.height >= 180 && (v.readyState >= 2 || v.videoWidth >= 320 || v.srcObject)) {
+          return true;
+        }
+      }
+      const streamContainer = document.querySelector('#game-stream, [data-testid="media-container"], [class*="StreamContainer"]');
+      if (streamContainer) {
+        const sr = streamContainer.getBoundingClientRect();
+        if (sr.width >= 300 && sr.height >= 180) return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function shouldShowOverlay() {
+    if (!cfg.enabled || !cfg.visible) return false;
+    if (cfg.editMode) return true;
+    if (!cfg.onlyInStream) return true;
+    return isStreamActiveNow();
+  }
+
+  function refreshVisibility() {
+    const active = isStreamActiveNow();
+    if (active !== lastStreamState) {
+      lastStreamState = active;
+      notify();
+    }
+    if (layerEl) {
+      layerEl.classList.toggle('is-hidden', !shouldShowOverlay());
+    }
+  }
+
   function renderAll() {
     if (!root) return;
     const styleEl = root.querySelector('#xct-style');
     if (styleEl) styleEl.textContent = buildStyles();
+    const showNow = shouldShowOverlay();
     if (layerEl) {
-      layerEl.classList.toggle('is-hidden', !(cfg.enabled && cfg.visible));
+      layerEl.classList.toggle('is-hidden', !showNow);
       layerEl.classList.toggle('is-edit', cfg.editMode);
     }
     if (editBannerEl) {
@@ -749,6 +795,7 @@
       const prevEnabled = cfg.enabled;
       if ('enabled' in patch) cfg.enabled = Boolean(patch.enabled);
       if ('visible' in patch) cfg.visible = Boolean(patch.visible);
+      if ('onlyInStream' in patch) cfg.onlyInStream = Boolean(patch.onlyInStream);
       if ('floatingLeft' in patch) cfg.floatingLeft = Boolean(patch.floatingLeft);
       if ('floatingRight' in patch) cfg.floatingRight = Boolean(patch.floatingRight);
       if ('editMode' in patch) cfg.editMode = Boolean(patch.editMode);
@@ -784,6 +831,7 @@
       notify();
       return clone(cfg);
     },
+    isStreamActive() { return isStreamActiveNow(); },
     subscribe(fn) {
       if (typeof fn === 'function') listeners.add(fn);
       return () => listeners.delete(fn);
@@ -799,6 +847,12 @@
   });
   if (document.documentElement) obs.observe(document.documentElement, { childList: true, subtree: false });
 
+
+  // Lightweight stream-route / video-element visibility watcher
+  setInterval(refreshVisibility, 900);
+  window.addEventListener('popstate', refreshVisibility);
+  window.addEventListener('hashchange', refreshVisibility);
+  document.addEventListener('fullscreenchange', refreshVisibility);
   window.addEventListener('blur', resetAllInputs);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) resetAllInputs();
