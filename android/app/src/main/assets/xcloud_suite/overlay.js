@@ -1080,7 +1080,7 @@
     st.pointerId = e.pointerId;
     try { captureTarget.setPointerCapture(e.pointerId); } catch (_) {}
 
-    const adaptive = isStickAdaptive(stickKey);
+    const adaptive = isStickAdaptive(stickKey) && settings.adaptiveFollow === true;
     const maxR = 35 * st.activeScale;
     st.maxRadius = maxR;
 
@@ -1106,7 +1106,7 @@
     let dist = Math.hypot(dx, dy);
 
     if (dist > maxR) {
-      if (isStickAdaptive(stickKey) && settings.adaptiveFollow) {
+      if (isStickAdaptive(stickKey) && settings.adaptiveFollow === true) {
         const vw = window.innerWidth || 1280;
         const vh = window.innerHeight || 720;
         const shift = dist - maxR;
@@ -2310,6 +2310,17 @@
     const prevEnabled = settings.enabled;
     settings = xvcMergeSettings(nextRaw);
     if (!settings.editMode) selectedId = null;
+    if (settings.adaptiveFollow !== true) {
+      ['left', 'right'].forEach((sk) => {
+        const s = sticks[sk];
+        if (s) {
+          s.originX = s.homeX;
+          s.originY = s.homeY;
+          if (s.knobEl) s.knobEl.style.transform = 'translate3d(0px, 0px, 0px)';
+          try { syncStickVisualImmediate(sk); } catch (_) {}
+        }
+      });
+    }
     ensureAttached();
     applyLayoutAndVisuals();
     if (prevEnabled !== settings.enabled) sendStateNow(true);

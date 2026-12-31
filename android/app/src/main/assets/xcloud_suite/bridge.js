@@ -2218,22 +2218,43 @@
       layout: 'split', editMode: false, snapGrid: true, haptics: true,
       keyboardFallback: false, preventScrollKeys: true, hideOverlayWhenKbm: false
     };
+    let xvcCache = null;
+    function readXvcSync() {
+      try {
+        const raw = localStorage.getItem('__xcs_store_' + XVC_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') return Object.assign({}, XVC_FALLBACK_DEF, parsed);
+        }
+      } catch (_) {}
+      return Object.assign({}, XVC_FALLBACK_DEF, xvcCache || {});
+    }
     async function loadXvcSettings() {
       try {
         const res = await chrome.storage.local.get([XVC_KEY]);
-        const cur = res && res[XVC_KEY] && typeof res[XVC_KEY] === 'object' ? res[XVC_KEY] : {};
-        return Object.assign({}, XVC_FALLBACK_DEF, cur);
-      } catch (_) {
-        return Object.assign({}, XVC_FALLBACK_DEF);
-      }
+        const cur = res && res[XVC_KEY] && typeof res[XVC_KEY] === 'object' ? res[XVC_KEY] : null;
+        if (cur) {
+          xvcCache = Object.assign({}, XVC_FALLBACK_DEF, cur);
+          return xvcCache;
+        }
+      } catch (_) {}
+      xvcCache = readXvcSync();
+      return xvcCache;
     }
-    async function saveXvcPatch(patch) {
-      const cur = await loadXvcSettings();
+    function applyXvcPatchSync(patch) {
+      const cur = xvcCache ? Object.assign({}, XVC_FALLBACK_DEF, xvcCache) : readXvcSync();
       const next = Object.assign({}, cur, patch);
-      try { await chrome.storage.local.set({ [XVC_KEY]: next }); } catch (_) {}
+      xvcCache = next;
+      try { localStorage.setItem('__xcs_store_' + XVC_KEY, JSON.stringify(next)); } catch (_) {}
+      try { chrome.storage.local.set({ [XVC_KEY]: next }); } catch (_) {}
       try { window.postMessage({ source: 'xcloud-suite-bridge', type: 'XVC_SETTINGS_UPDATE', settings: next }, '*'); } catch (_) {}
       try { window.dispatchEvent(new CustomEvent('xvc-settings-changed', { detail: next })); } catch (_) {}
+      try { window.dispatchEvent(new CustomEvent('xvc-internal-settings', { detail: next })); } catch (_) {}
       syncPadTabUi(next);
+      return next;
+    }
+    async function saveXvcPatch(patch) {
+      return applyXvcPatchSync(patch);
     }
 
     // Live Auto-Updating GitHub Profile Card (https://github.com/Shereneeeee)
@@ -2391,13 +2412,13 @@
       ['#xvc-hidekbm', 'hideOverlayWhenKbm']
     ];
     xvcSwMap.forEach(([sel, key]) => {
-      onTap(q(sel), async () => {
+      onTap(q(sel), () => {
         const el = q(sel);
-        const cur = await loadXvcSettings();
+        const cur = xvcCache ? xvcCache : readXvcSync();
         const curBool = typeof cur[key] === 'boolean' ? cur[key] : Boolean(XVC_FALLBACK_DEF[key]);
         const nextBool = !curBool;
         if (el) el.classList.toggle('on', nextBool);
-        await saveXvcPatch({ [key]: nextBool });
+        applyXvcPatchSync({ [key]: nextBool });
       });
     });
     [['#xvc-theme', 'theme'], ['#xvc-layout', 'layout'], ['#xvc-sl', 'stickModeLeft'], ['#xvc-sr', 'stickModeRight']].forEach(([sel, key]) => {

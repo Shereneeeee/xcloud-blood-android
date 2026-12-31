@@ -37,6 +37,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
-          gh release view latest >/dev/null 2>&1 || gh release create latest --title "xCloud Suite Blood v6.2.2" --notes "Auto-built APK with Region Bypass X-Forwarded-For + Reverse/Undo feature"
-          gh release edit latest --title "xCloud Suite Blood v6.2.2"
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "xCloud Suite Blood v6.3.0" --notes "Auto-built APK with Region Bypass X-Forwarded-For + Reverse/Undo feature"
+          gh release edit latest --title "xCloud Suite Blood v6.3.0"
           gh release upload latest "$APK" --clobber
