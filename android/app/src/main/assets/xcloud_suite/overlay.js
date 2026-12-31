@@ -2303,6 +2303,34 @@
     if (prevEnabled !== settings.enabled) sendStateNow(true);
   });
 
+  // XVC_LIVE_SYNC_V61: Terima pembaruan langsung dari tab Pad (Control Center) di APK & ekstensi
+  function applyIncomingXvcSettings(nextRaw) {
+    if (!nextRaw || typeof nextRaw !== 'object') return;
+    if (editDrag.active) return;
+    const prevEnabled = settings.enabled;
+    settings = xvcMergeSettings(nextRaw);
+    if (!settings.editMode) selectedId = null;
+    ensureAttached();
+    applyLayoutAndVisuals();
+    if (prevEnabled !== settings.enabled) sendStateNow(true);
+  }
+  window.addEventListener('message', (event) => {
+    const d = event && event.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.source === 'xcloud-suite-bridge' && d.type === 'XVC_SETTINGS_UPDATE' && d.settings) {
+      applyIncomingXvcSettings(d.settings);
+    }
+  });
+  try {
+    if (chrome && chrome.storage && chrome.storage.onChanged && typeof chrome.storage.onChanged.addListener === 'function') {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes && changes.xvcSettings && changes.xvcSettings.newValue) {
+          applyIncomingXvcSettings(changes.xvcSettings.newValue);
+        }
+      });
+    }
+  } catch (_) {}
+
   // Zero-polling attachment watcher (replaces permanent setInterval(1500))
   let observer = null;
   function startWatchers() {

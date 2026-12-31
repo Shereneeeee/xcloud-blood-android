@@ -633,29 +633,31 @@
       /* ---- Top-Center Dynamic Capsule Handle (matches Control Center & xCloud chrome) ---- */
       .dock {
         position: fixed;
-        top: max(8px, env(safe-area-inset-top));
+        top: max(2px, env(safe-area-inset-top));
         left: 50%;
         transform: translate3d(-50%, 0, 0);
-        height: 28px;
-        padding: 0 11px;
+        height: 20px;
+        padding: 0 8px;
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        gap: 4px;
         border-radius: 999px;
-        background: var(--sheet);
+        background: rgba(12, 14, 18, 0.56);
         color: var(--text);
-        border: 1px solid var(--line);
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+        opacity: 0.34;
         cursor: pointer;
         z-index: 2147483645;
         touch-action: manipulation;
         white-space: nowrap;
-        font-size: 11px;
+        font-size: 9.5px;
         font-weight: 600;
         letter-spacing: -0.01em;
         font-variant-numeric: tabular-nums;
-        transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, box-shadow 0.16s ease;
+        transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease, box-shadow 0.16s ease;
       }
+      .dock:hover, .dock:active, .dock:focus-visible { opacity: 0.96; }
       .dock:hover,
       .dock:focus-visible {
         transform: translate3d(-50%, 1px, 0) scale(1.03);
@@ -1323,7 +1325,7 @@
         .preset { padding: 8px 7px; }
         .slider-card { padding: 9px 11px; }
         .row { padding: 8px 11px; font-size: 12px; }
-        .dock { height: 26px; padding: 0 10px; }
+        .dock { height: 19px; padding: 0 7px; font-size: 9px; }
       }
 
     `;
@@ -1481,7 +1483,7 @@
             <div class="lbl">Aksi Cepat</div>
             <div class="tiles">
               <button type="button" class="tile" id="t-perf">${ICON.bolt}<span>Boost</span></button>
-              <button type="button" class="tile" id="t-fs">${ICON.expand || ICON.play}<span>Layar</span></button>
+              <button type="button" class="tile" id="t-antidrop">${ICON.shield || ICON.bolt}<span>Anti-Drop</span></button>
               <button type="button" class="tile" id="t-hud">${ICON.chart}<span>Stats</span></button>
               <button type="button" class="tile" id="t-reload">${ICON.refresh || ICON.bolt}<span>Reload</span></button>
             </div>
@@ -2149,9 +2151,17 @@
 
     // Icon Tiles
     onTap(q('#t-perf'), () => savePatch({ performanceBoost: !currentConfig.performanceBoost }));
-    onTap(q('#t-fs'), () => {
-      toggleFullscreen();
-      setTimeout(syncUi, 200);
+    onTap(q('#t-antidrop'), () => {
+      postToInject('FORCE_RELOCK_STREAM', {});
+      postToInject('RETRY_WEBGL', {});
+      const btn = q('#t-antidrop');
+      const sp = btn && btn.querySelector('span');
+      if (btn) btn.classList.add('on');
+      if (sp) sp.textContent = 'Locked!';
+      setTimeout(() => {
+        if (btn) btn.classList.remove('on');
+        if (sp) sp.textContent = 'Anti-Drop';
+      }, 1100);
     });
     onTap(q('#t-reload'), () => {
       try { location.reload(); } catch (_) {}
@@ -2193,6 +2203,7 @@
       const next = Object.assign({}, cur, patch);
       try { await chrome.storage.local.set({ [XVC_KEY]: next }); } catch (_) {}
       try { window.postMessage({ source: 'xcloud-suite-bridge', type: 'XVC_SETTINGS_UPDATE', settings: next }, '*'); } catch (_) {}
+      try { window.dispatchEvent(new CustomEvent('xvc-settings-changed', { detail: next })); } catch (_) {}
       syncPadTabUi(next);
     }
 
@@ -2542,7 +2553,7 @@
     const resShort = lastStats.height ? `${lastStats.height}p` : '-';
 
     // HUD (always lightweight update only if visible)
-    const showHudNow = Boolean(currentConfig.enabled && currentConfig.showHud && !hudDismissedSession && !currentConfig.zenMode && lastStats.videoActive);
+    const showHudNow = Boolean(currentConfig.enabled && currentConfig.showHud && !hudDismissedSession);
     hudEl.classList.toggle('hidden', !showHudNow);
     if (showHudNow) {
       hudEl.classList.remove('pos-top-right', 'pos-top-left', 'pos-bottom-right', 'pos-bottom-left');

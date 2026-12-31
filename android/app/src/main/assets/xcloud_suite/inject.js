@@ -1745,7 +1745,7 @@ void main() {
   }
 
   function computeTargetSize(cssW, cssH, capPixels) {
-    const dprCap = config.performanceBoost ? 1.5 : 2.0;
+    const dprCap = config.performanceBoost ? 1.25 : 1.75;
     const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
     let w = Math.max(1, Math.round(cssW * dpr));
     let h = Math.max(1, Math.round(cssH * dpr));
@@ -2449,7 +2449,20 @@ void main() {
       postStatsNow();
     }
 
-    if (msg.type === 'RETRY_WEBGL') {
+    if (msg.type === 'FORCE_RELOCK_STREAM') {
+        // RELOCK_STREAM_V61
+        try { applyScreenSpoof(); } catch (_) {}
+        try { applyConnectionBypass(); } catch (_) {}
+        peerConnections.forEach((pc) => {
+          try {
+            _lastSenderKeyMap.delete(pc);
+            _lastJitterMap.delete(pc);
+            applySenderBitrate(pc);
+            applyReceiverJitterBuffer(pc);
+          } catch (_) {}
+        });
+      }
+      if (msg.type === 'RETRY_WEBGL') {
       resetWatchdog();
       initPipeline();
       forceNextRedraw = true;

@@ -632,7 +632,7 @@ class MainActivity : AppCompatActivity() {
 
     inner class AndroidBridge(private val ctx: Context) {
         @JavascriptInterface
-        fun getAppVersion(): String = "6.0.1"
+        fun getAppVersion(): String = "6.1.0"
 
         @JavascriptInterface
         fun getUaMode(): String = getSavedUaMode()
