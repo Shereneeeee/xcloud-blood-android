@@ -1205,11 +1205,9 @@ class MainActivity : AppCompatActivity() {
         view.evaluateJavascript(polyfill, null)
 
         val scripts = listOf(
-            "xcloud_suite/defaults.js",
-            "xcloud_suite/gamepad-emulator.js",
+            "xcloud_suite/touch-control.js",
             "xcloud_suite/inject.js",
-            "xcloud_suite/bridge.js",
-            "xcloud_suite/overlay.js"
+            "xcloud_suite/bridge.js"
         )
         for (path in scripts) {
             try { view.evaluateJavascript(readAssetText(path), null) }
@@ -1239,7 +1237,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "6.3.1"
+        @JavascriptInterface fun getAppVersion(): String = "7.0.0"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -1270,7 +1268,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.3.1")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.0.0")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -1280,7 +1278,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.3.1")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.0.0")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {

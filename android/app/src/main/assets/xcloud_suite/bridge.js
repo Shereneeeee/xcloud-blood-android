@@ -1613,120 +1613,84 @@
         </div>
 
         
-        <!-- TAB PAD: FULL CONTROLLER STUDIO (xvcSettings) -->
+        <!-- TAB TOUCH CONTROL: BUILT FROM SCRATCH (window.XCTouch v7.0) -->
         <div class="view" data-view="pad">
-          <div class="lbl">Virtual Controller · Handheld Pro v5.0</div>
+          <div class="lbl">Touch Control · Engine Baru v7.0</div>
           <div class="group">
             <div class="row">
-              <div>Aktifkan Controller</div>
-              <button type="button" class="sw" id="xvc-enabled" aria-label="Aktifkan Controller"></button>
+              <div>Aktifkan Touch Control</div>
+              <button type="button" class="sw" id="xct-enabled" aria-label="Aktifkan Touch Control"></button>
             </div>
             <div class="row">
-              <div>Tampilkan Overlay</div>
-              <button type="button" class="sw" id="xvc-visible" aria-label="Tampilkan Overlay"></button>
+              <div>Tampilkan di Layar</div>
+              <button type="button" class="sw" id="xct-visible" aria-label="Tampilkan di Layar"></button>
             </div>
             <div class="row">
-              <div>Mode Edit Layout (Geser Tombol)</div>
-              <button type="button" class="sw" id="xvc-edit" aria-label="Mode Edit Layout"></button>
+              <div>Analog Kiri Ikut Jari (Floating)</div>
+              <button type="button" class="sw" id="xct-fl-left" aria-label="Analog Kiri Ikut Jari"></button>
             </div>
             <div class="row">
-              <div>Snap Grid saat Edit</div>
-              <button type="button" class="sw" id="xvc-snap" aria-label="Snap Grid"></button>
+              <div>Analog Kanan Ikut Jari (Floating)</div>
+              <button type="button" class="sw" id="xct-fl-right" aria-label="Analog Kanan Ikut Jari"></button>
+            </div>
+            <div class="row">
+              <div>Mode Edit Posisi Tombol</div>
+              <button type="button" class="sw" id="xct-edit" aria-label="Mode Edit Posisi"></button>
             </div>
             <div class="row">
               <div>Getaran / Haptics</div>
-              <button type="button" class="sw" id="xvc-haptics" aria-label="Getaran"></button>
-            </div>
-            <div class="row">
-              <div>Zero-Blur (Performa GPU)</div>
-              <button type="button" class="sw" id="xvc-zeroblur" aria-label="Zero Blur"></button>
+              <button type="button" class="sw" id="xct-haptics" aria-label="Getaran"></button>
             </div>
           </div>
 
           <div class="mini-grid">
             <div class="mini-cell">
-              <span>Tema Pad</span>
-              <select class="sel" id="xvc-theme">
-                <option value="obsidian">Obsidian</option>
-                <option value="carbon">Carbon</option>
-                <option value="arctic">Arctic</option>
-                <option value="cyber">Cyber</option>
+              <span>Tema Tombol</span>
+              <select class="sel" id="xct-theme">
+                <option value="xbox">Xbox</option>
+                <option value="oled">OLED Hitam</option>
+                <option value="ghost">Ghost</option>
+                <option value="crimson">Crimson</option>
               </select>
             </div>
             <div class="mini-cell">
-              <span>Layout</span>
-              <select class="sel" id="xvc-layout">
-                <option value="split">Pro Split</option>
-                <option value="classic">Classic</option>
-              </select>
-            </div>
-            <div class="mini-cell">
-              <span>Stick Kiri</span>
-              <select class="sel" id="xvc-sl">
-                <option value="adaptive">Adaptive</option>
-                <option value="fixed">Fixed</option>
-              </select>
-            </div>
-            <div class="mini-cell">
-              <span>Stick Kanan</span>
-              <select class="sel" id="xvc-sr">
-                <option value="adaptive">Adaptive</option>
-                <option value="fixed">Fixed</option>
+              <span>Preset Layout</span>
+              <select class="sel" id="xct-preset">
+                <option value="standard">Standard</option>
+                <option value="compact">Compact</option>
+                <option value="shooter">Shooter</option>
               </select>
             </div>
           </div>
 
           <div class="slider-card">
-            <div class="slider-top"><span>Transparansi Tombol</span><span class="slider-val" id="xvc-op-v">84%</span></div>
-            <input type="range" class="rng" id="xvc-op" min="20" max="100" step="2" value="84" />
+            <div class="slider-top"><span>Transparansi Tombol</span><span class="slider-val" id="xct-op-v">78%</span></div>
+            <input type="range" class="rng" id="xct-op" min="15" max="100" step="1" value="78" />
           </div>
           <div class="slider-card">
-            <div class="slider-top"><span>Skala Ukuran Tombol</span><span class="slider-val" id="xvc-sc-v">100%</span></div>
-            <input type="range" class="rng" id="xvc-sc" min="60" max="140" step="5" value="100" />
+            <div class="slider-top"><span>Ukuran Tombol</span><span class="slider-val" id="xct-sc-v">100%</span></div>
+            <input type="range" class="rng" id="xct-sc" min="65" max="135" step="5" value="100" />
           </div>
           <div class="slider-card">
-            <div class="slider-top"><span>Deadzone Analog</span><span class="slider-val" id="xvc-dz-v">0.08</span></div>
-            <input type="range" class="rng" id="xvc-dz" min="0" max="35" step="1" value="8" />
+            <div class="slider-top"><span>Deadzone Analog</span><span class="slider-val" id="xct-dz-v">0.08</span></div>
+            <input type="range" class="rng" id="xct-dz" min="0" max="30" step="1" value="8" />
           </div>
           <div class="slider-card">
-            <div class="slider-top"><span>Sensitivitas Stick</span><span class="slider-val" id="xvc-sens-v">1.00×</span></div>
-            <input type="range" class="rng" id="xvc-sens" min="50" max="200" step="5" value="100" />
-          </div>
-
-          <div class="lbl">Analog &amp; Keyboard/Mouse</div>
-          <div class="group">
-            <div class="row">
-              <div>Adaptive Follow</div>
-              <button type="button" class="sw" id="xvc-afollow" aria-label="Adaptive Follow"></button>
-            </div>
-            <div class="row">
-              <div>Adaptive Wide Zone</div>
-              <button type="button" class="sw" id="xvc-awide" aria-label="Adaptive Wide Zone"></button>
-            </div>
-            <div class="row">
-              <div>Keyboard Fallback</div>
-              <button type="button" class="sw" id="xvc-kbm" aria-label="Keyboard Fallback"></button>
-            </div>
-            <div class="row">
-              <div>Cegah Scroll Tombol Panah/Space</div>
-              <button type="button" class="sw" id="xvc-noscroll" aria-label="Prevent Scroll Keys"></button>
-            </div>
-            <div class="row">
-              <div>Sembunyikan Overlay saat KBM</div>
-              <button type="button" class="sw" id="xvc-hidekbm" aria-label="Hide Overlay KBM"></button>
-            </div>
+            <div class="slider-top"><span>Sensitivitas Stick</span><span class="slider-val" id="xct-sens-v">1.00×</span></div>
+            <input type="range" class="rng" id="xct-sens" min="50" max="200" step="5" value="100" />
           </div>
 
           <div class="mini-grid">
             <div class="mini-cell">
-              <span>Preset</span>
-              <button type="button" class="seg" id="xvc-reset">Reset Pro</button>
+              <span>Posisi</span>
+              <button type="button" class="seg" id="xct-reset-pos">Reset Posisi</button>
             </div>
             <div class="mini-cell">
-              <span>Status</span>
-              <span id="xvc-status" style="font-weight:600;font-size:11px;opacity:.85">Aktif</span>
+              <span>Pengaturan</span>
+              <button type="button" class="seg" id="xct-reset-all">Reset Default</button>
             </div>
           </div>
+          <div style="font-size:10.5px;opacity:.65;padding:2px 4px;" id="xct-status">Analog kiri &amp; kanan terkunci di posisi tetap.</div>
         </div>
 
         <!-- TAB CREDITS: LIVE AUTO-UPDATING GITHUB CARD ONLY -->
@@ -1818,7 +1782,7 @@
       <div class="tabbar" role="tablist">
         <button type="button" class="tab active" data-tab="play">${ICON.play}<span>Play</span></button>
         <button type="button" class="tab" data-tab="video">${ICON.video}<span>Video</span></button>
-        <button type="button" class="tab" data-tab="pad">${ICON.pad || ICON.play}<span>Pad</span></button>
+        <button type="button" class="tab" data-tab="pad">${ICON.pad || ICON.play}<span style="font-size:8.5px;line-height:1.05;text-align:center;">Touch<br>Control</span></button>
         <button type="button" class="tab" data-tab="credits">${ICON.info || ICON.more}<span>Credit</span></button>
         <button type="button" class="tab" data-tab="more">${ICON.more}<span>Lainnya</span></button>
       </div>
@@ -2208,53 +2172,15 @@
       syncUi();
     });
 
-    // Full Controller Studio bound directly to 'xvcSettings' (controller/overlay.js)
-    const XVC_KEY = 'xvcSettings';
-    const XVC_FALLBACK_DEF = {
-      enabled: true, visible: true, theme: 'obsidian', zeroBlur: true,
-      opacity: 0.84, scale: 1.0, deadzone: 0.08, stickSensitivity: 1.0,
-      stickModeLeft: 'adaptive', stickModeRight: 'fixed',
-      adaptiveFollow: true, adaptiveWideZone: false,
-      layout: 'split', editMode: false, snapGrid: true, haptics: true,
-      keyboardFallback: false, preventScrollKeys: true, hideOverlayWhenKbm: false
-    };
-    let xvcCache = null;
-    function readXvcSync() {
-      try {
-        const raw = localStorage.getItem('__xcs_store_' + XVC_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') return Object.assign({}, XVC_FALLBACK_DEF, parsed);
-        }
-      } catch (_) {}
-      return Object.assign({}, XVC_FALLBACK_DEF, xvcCache || {});
-    }
-    async function loadXvcSettings() {
-      try {
-        const res = await chrome.storage.local.get([XVC_KEY]);
-        const cur = res && res[XVC_KEY] && typeof res[XVC_KEY] === 'object' ? res[XVC_KEY] : null;
-        if (cur) {
-          xvcCache = Object.assign({}, XVC_FALLBACK_DEF, cur);
-          return xvcCache;
-        }
-      } catch (_) {}
-      xvcCache = readXvcSync();
-      return xvcCache;
-    }
-    function applyXvcPatchSync(patch) {
-      const cur = xvcCache ? Object.assign({}, XVC_FALLBACK_DEF, xvcCache) : readXvcSync();
-      const next = Object.assign({}, cur, patch);
-      xvcCache = next;
-      try { localStorage.setItem('__xcs_store_' + XVC_KEY, JSON.stringify(next)); } catch (_) {}
-      try { chrome.storage.local.set({ [XVC_KEY]: next }); } catch (_) {}
-      try { window.postMessage({ source: 'xcloud-suite-bridge', type: 'XVC_SETTINGS_UPDATE', settings: next }, '*'); } catch (_) {}
-      try { window.dispatchEvent(new CustomEvent('xvc-settings-changed', { detail: next })); } catch (_) {}
-      try { window.dispatchEvent(new CustomEvent('xvc-internal-settings', { detail: next })); } catch (_) {}
-      syncPadTabUi(next);
-      return next;
-    }
-    async function saveXvcPatch(patch) {
-      return applyXvcPatchSync(patch);
+    // Touch Control v7.0 — direct synchronous bridge to window.XCTouch
+    function getTouchApi() { return window.XCTouch || null; }
+    function getTouchCfg() {
+      const api = getTouchApi();
+      return api ? api.get() : {
+        enabled: true, visible: true, floatingLeft: false, floatingRight: false,
+        editMode: false, haptics: true, opacity: 0.78, scale: 1.0,
+        deadzone: 0.08, sensitivity: 1.0, preset: 'standard', theme: 'xbox'
+      };
     }
 
     // Live Auto-Updating GitHub Profile Card (https://github.com/Shereneeeee)
@@ -2362,39 +2288,39 @@
       }
     }
 
-    async function syncPadTabUi(preloaded) {
-      const c = preloaded || await loadXvcSettings();
+    function syncPadTabUi(preloaded) {
+      const c = preloaded || getTouchCfg();
       const setSw = (id, val) => { const el = q(id); if (el) el.classList.toggle('on', Boolean(val)); };
-      setSw('#xvc-enabled', c.enabled);
-      setSw('#xvc-visible', c.visible);
-      setSw('#xvc-edit', c.editMode);
-      setSw('#xvc-snap', c.snapGrid);
-      setSw('#xvc-haptics', c.haptics);
-      setSw('#xvc-zeroblur', c.zeroBlur);
-      setSw('#xvc-afollow', c.adaptiveFollow);
-      setSw('#xvc-awide', c.adaptiveWideZone);
-      setSw('#xvc-kbm', c.keyboardFallback);
-      setSw('#xvc-noscroll', c.preventScrollKeys);
-      setSw('#xvc-hidekbm', c.hideOverlayWhenKbm);
-      const setSel = (id, val) => { const el = q(id); if (el && val) el.value = val; };
-      setSel('#xvc-theme', c.theme);
-      setSel('#xvc-layout', c.layout);
-      setSel('#xvc-sl', c.stickModeLeft);
-      setSel('#xvc-sr', c.stickModeRight);
-      const op = Math.round((Number(c.opacity) || 0.84) * 100);
+      setSw('#xct-enabled', c.enabled);
+      setSw('#xct-visible', c.visible);
+      setSw('#xct-fl-left', c.floatingLeft);
+      setSw('#xct-fl-right', c.floatingRight);
+      setSw('#xct-edit', c.editMode);
+      setSw('#xct-haptics', c.haptics);
+
+      const tSel = q('#xct-theme'); if (tSel && c.theme) tSel.value = c.theme;
+      const pSel = q('#xct-preset'); if (pSel && c.preset) pSel.value = c.preset;
+
+      const op = Math.round((Number(c.opacity) || 0.78) * 100);
       const sc = Math.round((Number(c.scale) || 1.0) * 100);
       const dz = Math.round((Number(c.deadzone) ?? 0.08) * 100);
-      const sn = Math.round((Number(c.stickSensitivity) || 1.0) * 100);
-      if (q('#xvc-op')) q('#xvc-op').value = String(op);
-      if (q('#xvc-op-v')) q('#xvc-op-v').textContent = `${op}%`;
-      if (q('#xvc-sc')) q('#xvc-sc').value = String(sc);
-      if (q('#xvc-sc-v')) q('#xvc-sc-v').textContent = `${sc}%`;
-      if (q('#xvc-dz')) q('#xvc-dz').value = String(dz);
-      if (q('#xvc-dz-v')) q('#xvc-dz-v').textContent = (dz / 100).toFixed(2);
-      if (q('#xvc-sens')) q('#xvc-sens').value = String(sn);
-      if (q('#xvc-sens-v')) q('#xvc-sens-v').textContent = (sn / 100).toFixed(2) + '×';
-      const st = q('#xvc-status');
-      if (st) st.textContent = c.enabled ? (c.visible ? 'Aktif' : 'Tersembunyi') : 'Mati';
+      const sn = Math.round((Number(c.sensitivity) || 1.0) * 100);
+      if (q('#xct-op')) q('#xct-op').value = String(op);
+      if (q('#xct-op-v')) q('#xct-op-v').textContent = `${op}%`;
+      if (q('#xct-sc')) q('#xct-sc').value = String(sc);
+      if (q('#xct-sc-v')) q('#xct-sc-v').textContent = `${sc}%`;
+      if (q('#xct-dz')) q('#xct-dz').value = String(dz);
+      if (q('#xct-dz-v')) q('#xct-dz-v').textContent = (dz / 100).toFixed(2);
+      if (q('#xct-sens')) q('#xct-sens').value = String(sn);
+      if (q('#xct-sens-v')) q('#xct-sens-v').textContent = (sn / 100).toFixed(2) + '×';
+
+      const st = q('#xct-status');
+      if (st) {
+        if (!c.enabled) st.textContent = 'Touch Control dimatikan.';
+        else if (!c.visible) st.textContent = 'Overlay disembunyikan (emulator tetap aktif).';
+        else if (!c.floatingLeft && !c.floatingRight) st.textContent = 'Analog kiri & kanan terkunci di posisi tetap.';
+        else st.textContent = `Floating aktif: ${c.floatingLeft ? 'Kiri' : ''}${c.floatingLeft && c.floatingRight ? ' & ' : ''}${c.floatingRight ? 'Kanan' : ''}`;
+      }
       if (activeTab === 'credits') fetchGhProfile(false);
     }
 
@@ -2404,46 +2330,68 @@
       }, 60000);
     }
 
-    const xvcSwMap = [
-      ['#xvc-enabled', 'enabled'], ['#xvc-visible', 'visible'], ['#xvc-edit', 'editMode'],
-      ['#xvc-snap', 'snapGrid'], ['#xvc-haptics', 'haptics'], ['#xvc-zeroblur', 'zeroBlur'],
-      ['#xvc-afollow', 'adaptiveFollow'], ['#xvc-awide', 'adaptiveWideZone'],
-      ['#xvc-kbm', 'keyboardFallback'], ['#xvc-noscroll', 'preventScrollKeys'],
-      ['#xvc-hidekbm', 'hideOverlayWhenKbm']
+    const xctSwMap = [
+      ['#xct-enabled', 'enabled'],
+      ['#xct-visible', 'visible'],
+      ['#xct-fl-left', 'floatingLeft'],
+      ['#xct-fl-right', 'floatingRight'],
+      ['#xct-edit', 'editMode'],
+      ['#xct-haptics', 'haptics']
     ];
-    xvcSwMap.forEach(([sel, key]) => {
+    xctSwMap.forEach(([sel, key]) => {
       onTap(q(sel), () => {
-        const el = q(sel);
-        const cur = xvcCache ? xvcCache : readXvcSync();
-        const curBool = typeof cur[key] === 'boolean' ? cur[key] : Boolean(XVC_FALLBACK_DEF[key]);
-        const nextBool = !curBool;
-        if (el) el.classList.toggle('on', nextBool);
-        applyXvcPatchSync({ [key]: nextBool });
+        const api = getTouchApi();
+        if (!api) return;
+        const cur = api.get();
+        const nextVal = !(cur[key] === true);
+        const updated = api.set({ [key]: nextVal });
+        syncPadTabUi(updated);
       });
     });
-    [['#xvc-theme', 'theme'], ['#xvc-layout', 'layout'], ['#xvc-sl', 'stickModeLeft'], ['#xvc-sr', 'stickModeRight']].forEach(([sel, key]) => {
+
+    [['#xct-theme', 'theme'], ['#xct-preset', 'preset']].forEach(([sel, key]) => {
       const el = q(sel);
-      if (el) el.addEventListener('change', () => saveXvcPatch({ [key]: el.value }));
+      if (el) el.addEventListener('change', () => {
+        const api = getTouchApi();
+        if (api) syncPadTabUi(api.set({ [key]: el.value }));
+      });
     });
-    const bindXvcRng = (id, vid, fmt, fn) => {
+
+    const bindXctRng = (id, vid, fmt, fn) => {
       const el = q(id), vEl = q(vid);
       if (!el) return;
-      el.addEventListener('input', () => { if (vEl) vEl.textContent = fmt(Number(el.value)); });
-      el.addEventListener('change', () => saveXvcPatch(fn(Number(el.value))));
+      el.addEventListener('input', () => {
+        const val = Number(el.value);
+        if (vEl) vEl.textContent = fmt(val);
+        const api = getTouchApi();
+        if (api) api.set(fn(val));
+      });
+      el.addEventListener('change', () => {
+        const api = getTouchApi();
+        if (api) syncPadTabUi(api.set(fn(Number(el.value))));
+      });
     };
-    bindXvcRng('#xvc-op', '#xvc-op-v', (v) => `${v}%`, (v) => ({ opacity: v / 100 }));
-    bindXvcRng('#xvc-sc', '#xvc-sc-v', (v) => `${v}%`, (v) => ({ scale: v / 100 }));
-    bindXvcRng('#xvc-dz', '#xvc-dz-v', (v) => (v / 100).toFixed(2), (v) => ({ deadzone: v / 100 }));
-    bindXvcRng('#xvc-sens', '#xvc-sens-v', (v) => (v / 100).toFixed(2) + '×', (v) => ({ stickSensitivity: v / 100 }));
+    bindXctRng('#xct-op', '#xct-op-v', (v) => `${v}%`, (v) => ({ opacity: v / 100 }));
+    bindXctRng('#xct-sc', '#xct-sc-v', (v) => `${v}%`, (v) => ({ scale: v / 100 }));
+    bindXctRng('#xct-dz', '#xct-dz-v', (v) => (v / 100).toFixed(2), (v) => ({ deadzone: v / 100 }));
+    bindXctRng('#xct-sens', '#xct-sens-v', (v) => (v / 100).toFixed(2) + '×', (v) => ({ sensitivity: v / 100 }));
 
-    onTap(q('#xvc-reset'), async () => {
-      const def = Object.assign({}, XVC_FALLBACK_DEF);
-      if (globalThis.XVC_DEFAULT_LAYOUTS) def.positions = globalThis.xvcClone ? globalThis.xvcClone(globalThis.XVC_DEFAULT_LAYOUTS) : globalThis.XVC_DEFAULT_LAYOUTS;
-      try { await chrome.storage.local.set({ [XVC_KEY]: def }); } catch (_) {}
-      syncPadTabUi(def);
-      const btn = q('#xvc-reset');
-      if (btn) { btn.textContent = 'Reset!'; setTimeout(() => { if (btn) btn.textContent = 'Reset Pro'; }, 900); }
+    onTap(q('#xct-reset-pos'), () => {
+      const api = getTouchApi();
+      if (api) syncPadTabUi(api.resetPositions());
+      const btn = q('#xct-reset-pos');
+      if (btn) { btn.textContent = 'OK!'; setTimeout(() => { if (btn) btn.textContent = 'Reset Posisi'; }, 900); }
     });
+    onTap(q('#xct-reset-all'), () => {
+      const api = getTouchApi();
+      if (api) syncPadTabUi(api.reset());
+      const btn = q('#xct-reset-all');
+      if (btn) { btn.textContent = 'Reset!'; setTimeout(() => { if (btn) btn.textContent = 'Reset Default'; }, 900); }
+    });
+    if (getTouchApi() && typeof getTouchApi().subscribe === 'function') {
+      getTouchApi().subscribe((nextCfg) => syncPadTabUi(nextCfg));
+    }
+    syncPadTabUi();
     onTap(q('#gh-refresh'), () => fetchGhProfile(true));
     onTap(q('#btn-switch-profile'), () => {
       if (window.AndroidBridge && typeof window.AndroidBridge.openProfilePicker === 'function') {
