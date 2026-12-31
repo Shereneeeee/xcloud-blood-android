@@ -372,12 +372,13 @@ class MainActivity : AppCompatActivity() {
         outer.addView(addBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
         val scroll = ScrollView(this).apply { addView(outer) }
-        dialogRef = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Siapa yang bermain?")
             .setView(scroll)
             .setNegativeButton("Tutup", null)
             .create()
-        dialogRef.show()
+        dialogRef = dialog
+        dialog.show()
     }
 
     private fun savePngToGallery(base64DataUrl: String, fileName: String): Boolean {
@@ -781,7 +782,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "6.2.0"
+        @JavascriptInterface fun getAppVersion(): String = "6.2.1"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() { runOnUiThread { showProfilePickerDialog() } }
         @JavascriptInterface fun saveScreenshot(dataUrl: String, fileName: String): Boolean = savePngToGallery(dataUrl, fileName)
@@ -807,7 +808,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.2.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.2.1")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -817,7 +818,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.2.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.2.1")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {
