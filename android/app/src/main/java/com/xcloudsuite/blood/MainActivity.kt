@@ -696,7 +696,8 @@ class MainActivity : AppCompatActivity() {
             hint = "Nama profil (mis. Akun 2)"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#FF6B7280"))
-            singleLine = true
+            setSingleLine(true)
+            maxLines = 1
         }
         wrap.addView(nameInput)
 
@@ -752,7 +753,8 @@ class MainActivity : AppCompatActivity() {
             hint = "Nama profil"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#FF6B7280"))
-            singleLine = true
+            setSingleLine(true)
+            maxLines = 1
         }
         wrap.addView(nameInput)
 
@@ -1237,7 +1239,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "6.3.0"
+        @JavascriptInterface fun getAppVersion(): String = "6.3.1"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -1268,7 +1270,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.3.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.3.1")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -1278,7 +1280,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.3.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.3.1")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {
