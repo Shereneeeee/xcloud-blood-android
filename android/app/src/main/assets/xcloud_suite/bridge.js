@@ -103,6 +103,8 @@
 
   // Crisp inline SVG icons
   const ICON = {
+    pad:    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.5" cy="13" r="1" fill="currentColor"/></svg>',
+    info:   '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>',
     sun:    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
     refresh:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
     dock:   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg>',
@@ -1788,8 +1790,8 @@
       <div class="tabbar" role="tablist">
         <button type="button" class="tab active" data-tab="play">${ICON.play}<span>Play</span></button>
         <button type="button" class="tab" data-tab="video">${ICON.video}<span>Video</span></button>
-        <button type="button" class="tab" data-tab="pad">${ICON.pad || ICON.play}<span style="font-size:8.5px;line-height:1.05;text-align:center;">Touch<br>Control</span></button>
-        <button type="button" class="tab" data-tab="credits">${ICON.info || ICON.more}<span>Credit</span></button>
+        <button type="button" class="tab" data-tab="pad">${ICON.pad}<span style="font-size:8.5px;line-height:1.05;text-align:center;">Touch<br>Control</span></button>
+        <button type="button" class="tab" data-tab="credits">${ICON.info}<span>Credit</span></button>
         <button type="button" class="tab" data-tab="more">${ICON.more}<span>Lainnya</span></button>
       </div>
       </div>

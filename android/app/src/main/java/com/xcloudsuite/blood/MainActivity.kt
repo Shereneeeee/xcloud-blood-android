@@ -167,6 +167,25 @@ class MainActivity : AppCompatActivity() {
 
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Lock preferred display mode & refresh rate to 60 Hz for smooth 60 FPS xCloud frame pacing
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val attrs = window.attributes
+                attrs.preferredRefreshRate = 60f
+                @Suppress("DEPRECATION")
+                val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+                if (disp != null) {
+                    val cur = disp.mode
+                    val best60 = disp.supportedModes
+                        .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                        .minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
+                    if (best60 != null && best60.refreshRate in 58f..62f) {
+                        attrs.preferredDisplayModeId = best60.modeId
+                    }
+                }
+                window.attributes = attrs
+            } catch (_: Exception) {}
+        }
         hideSystemBars()
 
         val root = FrameLayout(this)
@@ -202,6 +221,11 @@ class MainActivity : AppCompatActivity() {
                 super.onPageStarted(view, url, favicon)
                 view?.tag = null
                 updateCookieButtonState(url)
+                if (view != null && url != null && url.contains("xbox.com")) {
+                    try {
+                        view.evaluateJavascript(readAssetText("xcloud_suite/touch-control.js"), null)
+                    } catch (_: Exception) {}
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -304,44 +328,47 @@ class MainActivity : AppCompatActivity() {
         }
         val accentColor = Color.parseColor(accentHex)
 
+        profileIntroOverlay.handler?.removeCallbacksAndMessages(null)
         profileIntroOverlay.removeAllViews()
         profileIntroOverlay.alpha = 1f
         profileIntroOverlay.scaleX = 1f
         profileIntroOverlay.scaleY = 1f
         profileIntroOverlay.visibility = View.VISIBLE
 
-        // Latar atmosfer radial ala PS5 (biru midnight gelap + pendar lembut)
         val ambientBg = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(
-                Color.argb(255, 10, 22, 46),
-                Color.argb(255, 5, 10, 20),
-                Color.argb(255, 3, 5, 10)
+                Color.argb(255, 7, 15, 32),
+                Color.argb(255, 4, 8, 17),
+                Color.argb(255, 2, 4, 8)
             )
         )
         profileIntroOverlay.background = ambientBg
 
-        // Partikel cahaya bokeh lembut bergerak naik perlahan (hardware-accelerated)
+        // Partikel bokeh lembut bergerak naik sepanjang intro
         val particleLayer = FrameLayout(this)
         val dm = resources.displayMetrics
         val wPx = if (dm.widthPixels > 0) dm.widthPixels else 1920
         val hPx = if (dm.heightPixels > 0) dm.heightPixels else 1080
         val particleSpecs = listOf(
-            Triple(0.14f, 0.72f, 10),
-            Triple(0.28f, 0.85f, 6),
-            Triple(0.42f, 0.68f, 8),
-            Triple(0.58f, 0.82f, 12),
-            Triple(0.73f, 0.75f, 7),
-            Triple(0.86f, 0.88f, 9),
-            Triple(0.22f, 0.40f, 5),
-            Triple(0.78f, 0.36f, 6)
+            Triple(0.08f, 0.78f, 9), Triple(0.16f, 0.62f, 6), Triple(0.24f, 0.88f, 11),
+            Triple(0.32f, 0.72f, 5), Triple(0.41f, 0.90f, 8), Triple(0.49f, 0.76f, 6),
+            Triple(0.57f, 0.85f, 12), Triple(0.65f, 0.66f, 7), Triple(0.73f, 0.80f, 9),
+            Triple(0.81f, 0.68f, 5), Triple(0.89f, 0.86f, 10), Triple(0.94f, 0.58f, 6),
+            Triple(0.19f, 0.36f, 5), Triple(0.82f, 0.34f, 6)
         )
         for ((idx, spec) in particleSpecs.withIndex()) {
             val (rx, ry, sizeDp) = spec
             val dot = View(this).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(if (idx % 2 == 0) accentColor else Color.parseColor("#FF93C5FD"))
+                    setColor(
+                        when (idx % 3) {
+                            0 -> accentColor
+                            1 -> Color.parseColor("#FF93C5FD")
+                            else -> Color.parseColor("#FFE2E8F0")
+                        }
+                    )
                 }
                 alpha = 0f
                 translationX = wPx * rx
@@ -349,10 +376,10 @@ class MainActivity : AppCompatActivity() {
             }
             particleLayer.addView(dot, FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp)))
             dot.animate()
-                .alpha(0.32f)
-                .translationY(hPx * (ry - 0.24f))
-                .setStartDelay((idx * 70L))
-                .setDuration(1550L)
+                .alpha(if (idx % 3 == 2) 0.22f else 0.36f)
+                .translationY(hPx * (ry - 0.34f))
+                .setStartDelay(idx * 90L)
+                .setDuration(4200L)
                 .setInterpolator(AccelerateDecelerateInterpolator())
                 .start()
         }
@@ -364,90 +391,133 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // Pendar halo lembut di belakang foto profil
-        val glowView = View(this).apply {
+        // Aura radial berlapis
+        val outerAura = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 gradientType = GradientDrawable.RADIAL_GRADIENT
-                gradientRadius = dp(145).toFloat()
+                gradientRadius = dp(195).toFloat()
                 colors = intArrayOf(
-                    Color.argb(125, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
+                    Color.argb(105, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
                     Color.argb(0, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
                 )
             }
             alpha = 0f
-            scaleX = 0.7f
-            scaleY = 0.7f
+            scaleX = 0.72f
+            scaleY = 0.72f
         }
         profileIntroOverlay.addView(
-            glowView,
-            FrameLayout.LayoutParams(dp(290), dp(290), Gravity.CENTER).apply {
-                bottomMargin = dp(42)
-            }
+            outerAura,
+            FrameLayout.LayoutParams(dp(390), dp(390), Gravity.CENTER).apply { bottomMargin = dp(32) }
         )
 
+        val innerAura = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dp(120).toFloat()
+                colors = intArrayOf(
+                    Color.argb(80, 226, 238, 255),
+                    Color.argb(0, 226, 238, 255)
+                )
+            }
+            alpha = 0f
+            scaleX = 0.65f
+            scaleY = 0.65f
+        }
+        profileIntroOverlay.addView(
+            innerAura,
+            FrameLayout.LayoutParams(dp(240), dp(240), Gravity.CENTER).apply { bottomMargin = dp(32) }
+        )
+
+        // Wrapper utama (Avatar selalu terlihat, lalu teks fase 1 diganti teks fase 2!)
         val centerCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(28), dp(24), dp(28), dp(24))
+            setPadding(dp(28), dp(22), dp(28), dp(22))
         }
+
+        val avatarStage = FrameLayout(this)
+
+        val outerRing = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(28).toFloat()
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(1), Color.argb(135, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+            alpha = 0f
+            rotation = -26f
+            scaleX = 0.84f
+            scaleY = 0.84f
+        }
+        avatarStage.addView(outerRing, FrameLayout.LayoutParams(dp(136), dp(136), Gravity.CENTER))
+
+        val innerRing = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(1), Color.parseColor("#66FFFFFF"))
+            }
+            alpha = 0f
+            rotation = 18f
+            scaleX = 0.88f
+            scaleY = 0.88f
+        }
+        avatarStage.addView(innerRing, FrameLayout.LayoutParams(dp(122), dp(122), Gravity.CENTER))
 
         val avatarView = buildProfileAvatarView(
             activeProfileName,
             accentHex,
             activeProfileAvatarPath,
-            106,
+            108,
             isCurrent = true
         ).apply {
             alpha = 0f
-            scaleX = 0.80f
-            scaleY = 0.80f
+            scaleX = 0.78f
+            scaleY = 0.78f
         }
-        centerCol.addView(
-            avatarView,
-            LinearLayout.LayoutParams(dp(106), dp(106)).apply {
-                bottomMargin = dp(18)
-            }
-        )
+        avatarStage.addView(avatarView, FrameLayout.LayoutParams(dp(108), dp(108), Gravity.CENTER))
 
-        val welcomeTv = TextView(this).apply {
-            text = "Selamat datang,"
-            setTextColor(Color.parseColor("#FFB8C7E0"))
-            textSize = 15f
-            gravity = Gravity.CENTER
-            letterSpacing = 0.06f
-            alpha = 0f
-            translationY = dp(12).toFloat()
+        centerCol.addView(avatarStage, LinearLayout.LayoutParams(dp(156), dp(156)).apply { bottomMargin = dp(14) })
+
+        // Stage teks (ditumpuk di FrameLayout agar fase loading -> fase welcome transisi halus tanpa lompatan!)
+        val textStage = FrameLayout(this)
+
+        // === FASE 1: Loading Awal ===
+        val loadingGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            alpha = 1f
         }
-        centerCol.addView(welcomeTv)
-
-        val nameTv = TextView(this).apply {
-            text = activeProfileName
-            setTextColor(Color.WHITE)
-            textSize = 29f
+        val eyebrowTv = TextView(this).apply {
+            text = "XCLOUD SUITE  •  EXCLUSIVE SESSION"
+            setTextColor(Color.parseColor("#FF7E96B8"))
+            textSize = 9.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            letterSpacing = 0.24f
             alpha = 0f
-            translationY = dp(16).toFloat()
-            setPadding(0, dp(2), 0, dp(6))
+            translationY = dp(8).toFloat()
         }
-        centerCol.addView(nameTv)
+        loadingGroup.addView(eyebrowTv)
 
-        val statusTv = TextView(this).apply {
-            text = "Menyiapkan sesi Xbox Cloud Gaming..."
-            setTextColor(Color.parseColor("#FF8FA8CE"))
-            textSize = 11.5f
+        val loadStatusTv = TextView(this).apply {
+            text = "Menyiapkan sesi & ruang client terisolasi..."
+            setTextColor(Color.parseColor("#FFB5C7E3"))
+            textSize = 12f
             gravity = Gravity.CENTER
             letterSpacing = 0.04f
             alpha = 0f
-            translationY = dp(8).toFloat()
-            setPadding(0, 0, 0, dp(16))
+            translationY = dp(10).toFloat()
+            setPadding(0, dp(8), 0, dp(16))
         }
-        centerCol.addView(statusTv)
+        loadingGroup.addView(loadStatusTv)
 
         val barTrack = FrameLayout(this).apply {
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#2AFFFFFF"))
+                setColor(Color.parseColor("#24FFFFFF"))
                 cornerRadius = dp(4).toFloat()
             }
         }
@@ -466,7 +536,59 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-        centerCol.addView(barTrack, LinearLayout.LayoutParams(dp(180), dp(3)))
+        loadingGroup.addView(barTrack, LinearLayout.LayoutParams(dp(230), dp(3)))
+
+        textStage.addView(
+            loadingGroup,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL or Gravity.TOP
+            )
+        )
+
+        // === FASE 2: Tulisan "Selamat datang, [User]" SETELAH loading selesai (ala PS5) ===
+        val welcomeGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            alpha = 0f
+            visibility = View.INVISIBLE
+        }
+        val welcomeTv = TextView(this).apply {
+            text = "Selamat datang,"
+            setTextColor(Color.parseColor("#FFC3D1E8"))
+            textSize = 16.5f
+            gravity = Gravity.CENTER
+            letterSpacing = 0.09f
+            alpha = 0f
+            translationY = dp(14).toFloat()
+        }
+        welcomeGroup.addView(welcomeTv)
+
+        val nameTv = TextView(this).apply {
+            text = activeProfileName
+            setTextColor(Color.WHITE)
+            textSize = 32f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            alpha = 0f
+            translationY = dp(18).toFloat()
+            scaleX = 0.94f
+            scaleY = 0.94f
+            setPadding(0, dp(3), 0, 0)
+        }
+        welcomeGroup.addView(nameTv)
+
+        textStage.addView(
+            welcomeGroup,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL or Gravity.TOP
+            )
+        )
+
+        centerCol.addView(textStage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(104)))
 
         profileIntroOverlay.addView(
             centerCol,
@@ -479,56 +601,58 @@ class MainActivity : AppCompatActivity() {
         val decel = DecelerateInterpolator()
         val smooth = AccelerateDecelerateInterpolator()
 
-        glowView.animate()
-            .alpha(1f)
-            .scaleX(1.12f).scaleY(1.12f)
-            .setDuration(900L)
-            .setInterpolator(smooth)
-            .start()
+        // Mulai FASE 1 (0ms -> ~2350ms)
+        outerAura.animate().alpha(1f).scaleX(1.16f).scaleY(1.16f).setDuration(2000L).setInterpolator(smooth).start()
+        innerAura.animate().alpha(0.85f).scaleX(1.08f).scaleY(1.08f).setStartDelay(180L).setDuration(1800L).setInterpolator(smooth).start()
+        outerRing.animate().alpha(0.75f).rotation(6f).scaleX(1f).scaleY(1f).setDuration(1600L).setInterpolator(smooth).start()
+        innerRing.animate().alpha(0.60f).rotation(-5f).scaleX(1f).scaleY(1f).setStartDelay(120L).setDuration(1500L).setInterpolator(smooth).start()
+        avatarView.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(80L).setDuration(720L).setInterpolator(decel).start()
 
-        avatarView.animate()
-            .alpha(1f)
-            .scaleX(1f).scaleY(1f)
-            .setDuration(560L)
-            .setInterpolator(decel)
-            .start()
+        eyebrowTv.animate().alpha(0.92f).translationY(0f).setStartDelay(180L).setDuration(640L).setInterpolator(decel).start()
+        loadStatusTv.animate().alpha(0.9f).translationY(0f).setStartDelay(320L).setDuration(640L).setInterpolator(decel).start()
+        barFill.animate().scaleX(1f).setStartDelay(380L).setDuration(1950L).setInterpolator(smooth).start()
 
-        welcomeTv.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setStartDelay(160L)
-            .setDuration(460L)
-            .setInterpolator(decel)
-            .start()
+        // Transisi ke FASE 2 setelah loading bar selesai (2450ms)
+        profileIntroOverlay.postDelayed({
+            loadingGroup.animate()
+                .alpha(0f)
+                .translationY(dp(-10).toFloat())
+                .setDuration(380L)
+                .setInterpolator(decel)
+                .withEndAction { loadingGroup.visibility = View.GONE }
+                .start()
 
-        nameTv.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setStartDelay(260L)
-            .setDuration(520L)
-            .setInterpolator(decel)
-            .start()
+            // Sedikit glow-boost saat menyambut user
+            outerAura.animate().scaleX(1.26f).scaleY(1.26f).setDuration(900L).setInterpolator(smooth).start()
+            avatarView.animate().scaleX(1.04f).scaleY(1.04f).setDuration(650L).setInterpolator(decel).start()
 
-        statusTv.animate()
-            .alpha(0.9f)
-            .translationY(0f)
-            .setStartDelay(380L)
-            .setDuration(460L)
-            .setInterpolator(decel)
-            .start()
+            welcomeGroup.visibility = View.VISIBLE
+            welcomeGroup.alpha = 1f
 
-        barFill.animate()
-            .scaleX(1f)
-            .setStartDelay(240L)
-            .setDuration(1350L)
-            .setInterpolator(smooth)
-            .start()
+            welcomeTv.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(220L)
+                .setDuration(650L)
+                .setInterpolator(decel)
+                .start()
 
+            nameTv.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f).scaleY(1f)
+                .setStartDelay(420L)
+                .setDuration(780L)
+                .setInterpolator(decel)
+                .start()
+        }, 2450L)
+
+        // Tutup intro secara halus setelah "Selamat datang, [User]" tampil (~4.75 detik total)
         profileIntroOverlay.postDelayed({
             profileIntroOverlay.animate()
                 .alpha(0f)
-                .scaleX(1.04f).scaleY(1.04f)
-                .setDuration(380L)
+                .scaleX(1.05f).scaleY(1.05f)
+                .setDuration(520L)
                 .setInterpolator(decel)
                 .withEndAction {
                     profileIntroOverlay.visibility = View.GONE
@@ -537,7 +661,7 @@ class MainActivity : AppCompatActivity() {
                     profileIntroOverlay.alpha = 1f
                 }
                 .start()
-        }, 1680L)
+        }, 4750L)
     }
 
     private fun switchToProfileAndRestart(profileId: String) {
@@ -566,21 +690,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveAvatarUriToFile(uri: Uri, targetName: String): String? {
         return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            var sample = 1
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            while (maxDim / sample > 1024) sample *= 2
+
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             val rawBmp = contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream)
+                BitmapFactory.decodeStream(stream, null, opts)
             } ?: return null
-            val side = minOf(rawBmp.width, rawBmp.height)
-            val startX = (rawBmp.width - side) / 2
-            val startY = (rawBmp.height - side) / 2
+
+            val side = minOf(rawBmp.width, rawBmp.height).coerceAtLeast(1)
+            val startX = ((rawBmp.width - side) / 2).coerceAtLeast(0)
+            val startY = ((rawBmp.height - side) / 2).coerceAtLeast(0)
             val square = Bitmap.createBitmap(rawBmp, startX, startY, side, side)
             val scaled = Bitmap.createScaledBitmap(square, 256, 256, true)
             val outFile = File(getPfpDir(), "$targetName.png")
             FileOutputStream(outFile).use { fos ->
                 scaled.compress(Bitmap.CompressFormat.PNG, 92, fos)
             }
-            if (square !== rawBmp) square.recycle()
-            if (scaled !== square) scaled.recycle()
-            rawBmp.recycle()
+            if (!scaled.isRecycled && scaled !== square && scaled !== rawBmp) scaled.recycle()
+            if (!square.isRecycled && square !== rawBmp) square.recycle()
+            if (!rawBmp.isRecycled) rawBmp.recycle()
             outFile.absolutePath
         } catch (e: Exception) {
             Log.e("XCSWebView", "saveAvatarUriToFile error", e)
@@ -1501,6 +1635,28 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        try { webView.onPause() } catch (_: Exception) {}
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemBars()
+        try { webView.onResume() } catch (_: Exception) {}
+    }
+
+    override fun onDestroy() {
+        try { profileIntroOverlay.handler?.removeCallbacksAndMessages(null) } catch (_: Exception) {}
+        try { webView.destroy() } catch (_: Exception) {}
+        super.onDestroy()
+    }
+
     override fun onBackPressed() {
         if (profileGateOverlay.visibility == View.VISIBLE && hasLoadedXbox) {
             manageProfilesMode = false
@@ -1511,7 +1667,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "7.3.0"
+        @JavascriptInterface fun getAppVersion(): String = "7.5.0"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -1542,7 +1698,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.3.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.0")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -1552,7 +1708,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.3.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.0")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {

@@ -163,6 +163,7 @@
   // ==================== Standard Xbox Gamepad API Emulator ====================
   const btnPressed = new Array(17).fill(false);
   const btnValue = new Array(17).fill(0);
+  const buttonObjects = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
   const axesState = [0, 0, 0, 0];
   let gpTimestamp = performance.now();
 
@@ -172,25 +173,26 @@
     connected: false,
     mapping: 'standard',
     get timestamp() { return gpTimestamp; },
-    get axes() { return axesState.slice(); },
-    get buttons() {
-      return btnPressed.map((p, i) => ({
-        pressed: p,
-        touched: p || btnValue[i] > 0.01,
-        value: btnValue[i]
-      }));
-    },
+    axes: axesState,
+    buttons: buttonObjects,
     vibrationActuator: null,
     hapticActuators: []
   };
 
-  function touchTimestamp() { gpTimestamp = performance.now(); }
+  function touchTimestamp() {
+    const now = performance.now();
+    gpTimestamp = now > gpTimestamp ? now : (gpTimestamp + 0.01);
+  }
 
   function setButton(idx, down, val) {
     const v = down ? (typeof val === 'number' ? clamp(val, 0, 1) : 1) : 0;
     if (btnPressed[idx] !== down || btnValue[idx] !== v) {
       btnPressed[idx] = down;
       btnValue[idx] = v;
+      const bo = buttonObjects[idx];
+      bo.pressed = down;
+      bo.touched = down || v > 0.01;
+      bo.value = v;
       touchTimestamp();
     }
   }
@@ -215,7 +217,7 @@
   }
 
   function resetAllInputs() {
-    for (let i = 0; i < 17; i++) { btnPressed[i] = false; btnValue[i] = 0; }
+    for (let i = 0; i < 17; i++) { btnPressed[i] = false; btnValue[i] = 0; const bo = buttonObjects[i]; bo.pressed = false; bo.touched = false; bo.value = 0; }
     for (let i = 0; i < 4; i++) axesState[i] = 0;
     touchTimestamp();
   }
@@ -272,8 +274,14 @@
 
   function emitGamepadEvent(type) {
     try {
-      const ev = new Event(type);
-      ev.gamepad = virtualGamepad;
+      let ev = null;
+      if (typeof GamepadEvent === 'function') {
+        try { ev = new GamepadEvent(type, { gamepad: virtualGamepad }); } catch (_) {}
+      }
+      if (!ev) {
+        ev = new Event(type);
+        try { Object.defineProperty(ev, 'gamepad', { value: virtualGamepad }); } catch (_) { ev.gamepad = virtualGamepad; }
+      }
       window.dispatchEvent(ev);
     } catch (_) {}
   }
@@ -689,6 +697,7 @@
     });
     wrap.addEventListener('pointerup', (e) => { if (e.pointerId === pid) clearDir(); });
     wrap.addEventListener('pointercancel', (e) => { if (e.pointerId === pid) clearDir(); });
+    wrap.addEventListener('lostpointercapture', (e) => { if (e.pointerId === pid) clearDir(); });
 
     attachEditDrag('dpad', wrap);
     controlEls.dpad = wrap;
@@ -835,8 +844,14 @@
     if (active !== lastStreamState) {
       lastStreamState = active;
       if (active && cfg.enabled) {
-        emitGamepadEvent('gamepadconnected');
-        touchTimestamp();
+        emitGamepadEvent('gamepaddisconnected');
+        setTimeout(() => {
+          if (cfg.enabled) {
+            virtualGamepad.connected = true;
+            touchTimestamp();
+            emitGamepadEvent('gamepadconnected');
+          }
+        }, 60);
       }
       notify();
     }
@@ -853,6 +868,7 @@
       layerEl.classList.toggle('is-hidden', !shouldShowOverlay());
       layerEl.classList.toggle('is-edit', cfg.editMode);
     }
+    if (cfg.editMode) resetAllInputs();
     if (!cfg.editMode) selectedId = null;
     applyPositionsAndPerCtrlStyles();
     if (!cfg.enabled) {
@@ -995,20 +1011,36 @@
       return clone(cfg);
     },
     isStreamActive() { return isStreamActiveNow(); },
+    rebind() { emitGamepadEvent('gamepaddisconnected'); setTimeout(() => { if (cfg.enabled) { virtualGamepad.connected = true; touchTimestamp(); emitGamepadEvent('gamepadconnected'); } }, 60); },
     subscribe(fn) {
       if (typeof fn === 'function') listeners.add(fn);
       return () => listeners.delete(fn);
     }
   };
 
-  if (document.documentElement) mount();
-  else document.addEventListener('DOMContentLoaded', mount, { once: true });
+  let obs = null;
+  function ensureObserver() {
+    if (obs || !document.documentElement) return;
+    obs = new MutationObserver(() => {
+      if (!hostEl || !hostEl.isConnected) mount();
+    });
+    obs.observe(document.documentElement, { childList: true, subtree: false });
+  }
+  function bootOverlay() {
+    mount();
+    ensureObserver();
+  }
+  if (document.documentElement) bootOverlay();
+  else document.addEventListener('DOMContentLoaded', bootOverlay, { once: true });
 
-  const obs = new MutationObserver(() => {
-    if (!hostEl || !hostEl.isConnected) mount();
-  });
-  if (document.documentElement) obs.observe(document.documentElement, { childList: true, subtree: false });
-
+  function hasActiveInput() {
+    for (let i = 0; i < 17; i++) if (btnPressed[i] || btnValue[i] > 0.01) return true;
+    for (let i = 0; i < 4; i++) if (Math.abs(axesState[i]) > 0.01) return true;
+    return false;
+  }
+  setInterval(() => {
+    if (cfg.enabled && hasActiveInput()) touchTimestamp();
+  }, 50);
   setInterval(refreshVisibility, 900);
   window.addEventListener('popstate', refreshVisibility);
   window.addEventListener('hashchange', refreshVisibility);
