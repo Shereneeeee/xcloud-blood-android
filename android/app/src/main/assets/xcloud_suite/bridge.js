@@ -1476,6 +1476,10 @@
                 <span>Stabil 60</span>
                 <button type="button" class="sw" id="sw-stabil" aria-label="Mode Stabil 60 FPS"></button>
               </div>
+              <div class="mini-cell">
+                <span>Profil</span>
+                <button type="button" class="seg" id="btn-switch-profile">Ganti</button>
+              </div>
             </div>
           </div>
 
@@ -1483,7 +1487,7 @@
             <div class="lbl">Aksi Cepat</div>
             <div class="tiles">
               <button type="button" class="tile" id="t-perf">${ICON.bolt}<span>Boost</span></button>
-              <button type="button" class="tile" id="t-antidrop">${ICON.shield || ICON.bolt}<span>Anti-Drop</span></button>
+              <button type="button" class="tile" id="t-vivid">${ICON.sun || ICON.bolt}<span>Vivid</span></button>
               <button type="button" class="tile" id="t-hud">${ICON.chart}<span>Stats</span></button>
               <button type="button" class="tile" id="t-reload">${ICON.refresh || ICON.bolt}<span>Reload</span></button>
             </div>
@@ -1958,6 +1962,18 @@
       g.drawImage(surface.el, 0, 0, c.width, c.height);
       const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       const fname = `xcloud-shot-${ts}.png`;
+      // Di Android APK, simpan langsung ke Galeri via MediaStore (blob <a download> tidak bekerja di WebView)
+      if (window.AndroidBridge && typeof window.AndroidBridge.saveScreenshot === 'function') {
+        try {
+          const dataUrl = c.toDataURL('image/png');
+          const ok = window.AndroidBridge.saveScreenshot(dataUrl, fname);
+          flash(ok ? 'Saved!' : 'Error');
+          return;
+        } catch (_) {
+          flash('Blocked');
+          return;
+        }
+      }
       if (typeof c.toBlob === 'function') {
         c.toBlob((blob) => {
           if (!blob) { flash('Blocked'); return; }
@@ -2151,17 +2167,30 @@
 
     // Icon Tiles
     onTap(q('#t-perf'), () => savePatch({ performanceBoost: !currentConfig.performanceBoost }));
-    onTap(q('#t-antidrop'), () => {
-      postToInject('FORCE_RELOCK_STREAM', {});
-      postToInject('RETRY_WEBGL', {});
-      const btn = q('#t-antidrop');
-      const sp = btn && btn.querySelector('span');
-      if (btn) btn.classList.add('on');
-      if (sp) sp.textContent = 'Locked!';
-      setTimeout(() => {
-        if (btn) btn.classList.remove('on');
-        if (sp) sp.textContent = 'Anti-Drop';
-      }, 1100);
+    // Fitur baru: Vivid (GPU-only Auto-HDR color pop langsung pada <video>/canvas tanpa beban FPS)
+    const VIVID_STYLE_ID = '__xcs_vivid_style';
+    function applyVividMode(on) {
+      let st = document.getElementById(VIVID_STYLE_ID);
+      if (on) {
+        if (!st) {
+          st = document.createElement('style');
+          st.id = VIVID_STYLE_ID;
+          st.textContent = 'video, canvas[data-xnc-gl], canvas#xnc-upscale-canvas { filter: contrast(1.09) saturate(1.18) brightness(1.03) !important; }';
+          (document.head || document.documentElement).appendChild(st);
+        }
+      } else if (st) {
+        st.remove();
+      }
+      const btn = q('#t-vivid');
+      if (btn) btn.classList.toggle('on', Boolean(on));
+    }
+    let vividOn = false;
+    try { vividOn = localStorage.getItem('__xcs_vivid_v1') === '1'; } catch (_) {}
+    applyVividMode(vividOn);
+    onTap(q('#t-vivid'), () => {
+      vividOn = !vividOn;
+      try { localStorage.setItem('__xcs_vivid_v1', vividOn ? '1' : '0'); } catch (_) {}
+      applyVividMode(vividOn);
     });
     onTap(q('#t-reload'), () => {
       try { location.reload(); } catch (_) {}
@@ -2363,8 +2392,12 @@
     ];
     xvcSwMap.forEach(([sel, key]) => {
       onTap(q(sel), async () => {
+        const el = q(sel);
         const cur = await loadXvcSettings();
-        await saveXvcPatch({ [key]: !cur[key] });
+        const curBool = typeof cur[key] === 'boolean' ? cur[key] : Boolean(XVC_FALLBACK_DEF[key]);
+        const nextBool = !curBool;
+        if (el) el.classList.toggle('on', nextBool);
+        await saveXvcPatch({ [key]: nextBool });
       });
     });
     [['#xvc-theme', 'theme'], ['#xvc-layout', 'layout'], ['#xvc-sl', 'stickModeLeft'], ['#xvc-sr', 'stickModeRight']].forEach(([sel, key]) => {
@@ -2391,6 +2424,14 @@
       if (btn) { btn.textContent = 'Reset!'; setTimeout(() => { if (btn) btn.textContent = 'Reset Pro'; }, 900); }
     });
     onTap(q('#gh-refresh'), () => fetchGhProfile(true));
+    onTap(q('#btn-switch-profile'), () => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.openProfilePicker === 'function') {
+        window.AndroidBridge.openProfilePicker();
+      } else {
+        const bp = q('#btn-switch-profile');
+        if (bp) { bp.textContent = 'APK Only'; setTimeout(() => { bp.textContent = 'Ganti'; }, 1000); }
+      }
+    });
     syncPadTabUi();
 
     // Sliders

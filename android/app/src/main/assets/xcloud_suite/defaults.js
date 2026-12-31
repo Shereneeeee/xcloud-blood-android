@@ -419,6 +419,15 @@ if (!globalThis.__XVC_DEFAULTS_READY_V110__) {
     merged.schemaVersion = 5;
     merged.layout = src.layout === 'classic' ? 'classic' : 'split';
     merged.theme = globalThis.XVC_THEMES.includes(src.theme) ? src.theme : 'obsidian';
+    // BOOL_COERCE_V62: Pastikan semua boolean controller (termasuk adaptiveFollow) tersimpan presisi false/true
+    merged.enabled = typeof src.enabled === 'boolean' ? src.enabled : base.enabled;
+    merged.visible = typeof src.visible === 'boolean' ? src.visible : base.visible;
+    merged.editMode = typeof src.editMode === 'boolean' ? src.editMode : base.editMode;
+    merged.snapGrid = typeof src.snapGrid === 'boolean' ? src.snapGrid : base.snapGrid;
+    merged.haptics = typeof src.haptics === 'boolean' ? src.haptics : base.haptics;
+    merged.adaptiveFollow = typeof src.adaptiveFollow === 'boolean' ? src.adaptiveFollow : base.adaptiveFollow;
+    merged.adaptiveWideZone = typeof src.adaptiveWideZone === 'boolean' ? src.adaptiveWideZone : base.adaptiveWideZone;
+    merged.keyboardFallback = typeof src.keyboardFallback === 'boolean' ? src.keyboardFallback : base.keyboardFallback;
     merged.zeroBlur = typeof src.zeroBlur === 'boolean' ? src.zeroBlur : true;
     merged.preventScrollKeys = typeof src.preventScrollKeys === 'boolean' ? src.preventScrollKeys : true;
     merged.hideOverlayWhenKbm = typeof src.hideOverlayWhenKbm === 'boolean' ? src.hideOverlayWhenKbm : false;

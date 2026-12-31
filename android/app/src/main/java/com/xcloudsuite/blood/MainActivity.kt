@@ -4,13 +4,18 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.text.InputType
 import android.util.Base64
 import android.util.Log
@@ -34,28 +39,97 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.net.HttpURLConnection
-import java.net.URL
+import java.util.UUID
 import kotlin.concurrent.thread
+import kotlin.system.exitProcess
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var cookieBtn: TextView
-    private val prefsName = "xcloud_suite_prefs"
+    private lateinit var activeProfileId: String
+    private lateinit var activeProfileName: String
+    private lateinit var activeClientBuild: String
+
+    private val globalPrefsName = "xcloud_profiles_global"
+    private val keyProfiles = "profiles_json"
+    private val keyActiveProfile = "active_profile_id"
+
     private val keyRegionIp = "region_ip"
     private val keyUaMode = "ua_mode"
 
-    private val uaTizen =
-        "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) 94.0.4606.31/7.0 TV Safari/537.36"
-    private val uaEdgeDesktop =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
+    private fun profilePrefsName(): String = "xcloud_prefs_$activeProfileId"
+
+    private val avatarColors = listOf(
+        "#22C55E", "#3B82F6", "#EC4899", "#F59E0B", "#8B5CF6", "#EF4444", "#06B6D4"
+    )
+
+    private fun getProfilesArray(): JSONArray {
+        val gp = getSharedPreferences(globalPrefsName, Context.MODE_PRIVATE)
+        val raw = gp.getString(keyProfiles, null)
+        if (!raw.isNullOrBlank()) {
+            try {
+                val arr = JSONArray(raw)
+                if (arr.length() > 0) return arr
+            } catch (_: Exception) {}
+        }
+        val defObj = JSONObject().apply {
+            put("id", "default_p1")
+            put("name", "Utama")
+            put("color", "#22C55E")
+            put("build", "94.0.4606.31")
+            put("edgeBuild", "131.0.0.0")
+        }
+        val arr = JSONArray().put(defObj)
+        gp.edit().putString(keyProfiles, arr.toString()).putString(keyActiveProfile, "default_p1").apply()
+        return arr
+    }
+
+    private fun saveProfilesArray(arr: JSONArray) {
+        val gp = getSharedPreferences(globalPrefsName, Context.MODE_PRIVATE)
+        gp.edit().putString(keyProfiles, arr.toString()).apply()
+    }
+
+    private fun loadActiveProfileMeta() {
+        val gp = getSharedPreferences(globalPrefsName, Context.MODE_PRIVATE)
+        val arr = getProfilesArray()
+        val wantedId = gp.getString(keyActiveProfile, null)
+        var chosen: JSONObject? = null
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") == wantedId) { chosen = o; break }
+        }
+        if (chosen == null) chosen = arr.getJSONObject(0)
+        activeProfileId = chosen.optString("id", "default_p1")
+        activeProfileName = chosen.optString("name", "Utama")
+        activeClientBuild = chosen.optString("build", "94.0.4606.31")
+    }
+
+    private fun uaTizenForProfile(): String =
+        "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) $activeClientBuild/7.0 TV Safari/537.36"
+
+    private fun uaEdgeForProfile(): String {
+        val minor = (activeProfileId.hashCode() and 0x7F) + 10
+        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.$minor.0 Safari/537.36 Edg/131.0.$minor.0"
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Isolasi data Chromium penuh per profil (harus dipanggil SEBELUM WebView pertama kali dibuat!)
+        loadActiveProfileMeta()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                WebView.setDataDirectorySuffix(activeProfileId.replace(Regex("[^a-zA-Z0-9_]"), "_"))
+            } catch (_: Exception) {}
+        }
+
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
@@ -112,15 +186,14 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // Tombol native Cookie Editor (selalu jelas di halaman login Microsoft/Xbox, transparan ringan saat in-game)
+        // Tombol native Cookie Editor (HANYA muncul di halaman login Microsoft)
         cookieBtn = TextView(this).apply {
-            text = "Cookie"
+            text = "Cookie Login"
             setTextColor(Color.WHITE)
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = buildPillDrawable(isLogin = false)
-            alpha = 1.0f
+            background = buildPillDrawable(isLogin = true)
             visibility = View.GONE
             setOnClickListener { showCookieEditorDialog() }
         }
@@ -136,6 +209,212 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
         loadXboxWithSavedRegion()
+    }
+
+    private fun switchToProfileAndRestart(profileId: String) {
+        val gp = getSharedPreferences(globalPrefsName, Context.MODE_PRIVATE)
+        gp.edit().putString(keyActiveProfile, profileId).apply()
+        val intent = packageManager.getLaunchIntentForPackage(packageName)
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            startActivity(intent)
+        }
+        finishAffinity()
+        exitProcess(0)
+    }
+
+    private fun showProfilePickerDialog() {
+        val arr = getProfilesArray()
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(12))
+            setBackgroundColor(Color.parseColor("#FF0E1015"))
+        }
+
+        val sub = TextView(this).apply {
+            text = "Setiap profil memiliki ruang cookie, cache, dan identitas client yang terpisah total."
+            setTextColor(Color.parseColor("#FF9CA3AF"))
+            textSize = 11.5f
+            setPadding(0, 0, 0, dp(12))
+        }
+        outer.addView(sub)
+
+        val grid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        var dialogRef: AlertDialog? = null
+
+        fun rebuildList() {
+            grid.removeAllViews()
+            val curArr = getProfilesArray()
+            for (i in 0 until curArr.length()) {
+                val o = curArr.optJSONObject(i) ?: continue
+                val pid = o.optString("id")
+                val pname = o.optString("name", "Profil")
+                val pcolor = o.optString("color", "#22C55E")
+                val isCurrent = (pid == activeProfileId)
+
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(10), dp(10), dp(10))
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor(if (isCurrent) "#FF1C2430" else "#FF151820"))
+                        cornerRadius = dp(12).toFloat()
+                        setStroke(dp(if (isCurrent) 2 else 1), Color.parseColor(if (isCurrent) pcolor else "#FF262C38"))
+                    }
+                    val mlp = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(8) }
+                    layoutParams = mlp
+                }
+
+                val badge = TextView(this).apply {
+                    text = pname.take(1).uppercase(Locale.ROOT)
+                    setTextColor(Color.WHITE)
+                    textSize = 16f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.parseColor(pcolor))
+                    }
+                }
+                row.addView(badge, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(12) })
+
+                val meta = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                }
+                val tvName = TextView(this).apply {
+                    text = pname + if (isCurrent) "  •  Aktif" else ""
+                    setTextColor(Color.WHITE)
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                val tvId = TextView(this).apply {
+                    text = "Client: ${o.optString("build", "94.0.4606.31")}"
+                    setTextColor(Color.parseColor("#FF8B95A5"))
+                    textSize = 11f
+                }
+                meta.addView(tvName)
+                meta.addView(tvId)
+                row.addView(meta, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+                if (curArr.length() > 1 && !isCurrent) {
+                    val btnDel = Button(this).apply {
+                        text = "Hapus"
+                        textSize = 10.5f
+                        isAllCaps = false
+                        setOnClickListener {
+                            val nextArr = JSONArray()
+                            for (j in 0 until curArr.length()) {
+                                val item = curArr.optJSONObject(j) ?: continue
+                                if (item.optString("id") != pid) nextArr.put(item)
+                            }
+                            saveProfilesArray(nextArr)
+                            rebuildList()
+                        }
+                    }
+                    row.addView(btnDel)
+                }
+
+                row.setOnClickListener {
+                    if (isCurrent) {
+                        dialogRef?.dismiss()
+                    } else {
+                        dialogRef?.dismiss()
+                        Toast.makeText(this, "Memindah ke profil '$pname'...", Toast.LENGTH_SHORT).show()
+                        switchToProfileAndRestart(pid)
+                    }
+                }
+                grid.addView(row)
+            }
+        }
+
+        rebuildList()
+        outer.addView(grid)
+
+        val addBtn = Button(this).apply {
+            text = "+ Tambah Profil Baru"
+            isAllCaps = false
+            setOnClickListener {
+                val nameInput = EditText(this@MainActivity).apply {
+                    hint = "Nama profil (mis. Akun 2)"
+                    setTextColor(Color.WHITE)
+                    setHintTextColor(Color.parseColor("#FF6B7280"))
+                }
+                AlertDialog.Builder(this@MainActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Buat Profil Terisolasi")
+                    .setView(nameInput)
+                    .setPositiveButton("Buat & Pakai") { _, _ ->
+                        val n = nameInput.text?.toString()?.trim().orEmpty().ifEmpty { "Profil ${getProfilesArray().length() + 1}" }
+                        val curArr = getProfilesArray()
+                        val uid = "p_" + UUID.randomUUID().toString().replace("-", "").take(10)
+                        val patchNum = 10 + (uid.hashCode() and 0x5F)
+                        val color = avatarColors[curArr.length() % avatarColors.size]
+                        val obj = JSONObject().apply {
+                            put("id", uid)
+                            put("name", n)
+                            put("color", color)
+                            put("build", "94.0.4606.$patchNum")
+                        }
+                        curArr.put(obj)
+                        saveProfilesArray(curArr)
+                        dialogRef?.dismiss()
+                        switchToProfileAndRestart(uid)
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
+        }
+        outer.addView(addBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+
+        val scroll = ScrollView(this).apply { addView(outer) }
+        dialogRef = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Siapa yang bermain?")
+            .setView(scroll)
+            .setNegativeButton("Tutup", null)
+            .create()
+        dialogRef.show()
+    }
+
+    private fun savePngToGallery(base64DataUrl: String, fileName: String): Boolean {
+        return try {
+            val cleanB64 = base64DataUrl.substringAfter(",", base64DataUrl)
+            val bytes = Base64.decode(cleanB64, Base64.DEFAULT)
+            val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifEmpty { "xcloud-shot.png" }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, safeName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/xCloudSuite")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+            } else {
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "xCloudSuite")
+                if (!dir.exists()) dir.mkdirs()
+                val outFile = File(dir, safeName)
+                FileOutputStream(outFile).use { it.write(bytes) }
+            }
+            runOnUiThread {
+                Toast.makeText(this, "Screenshot tersimpan di Galeri/xCloudSuite!", Toast.LENGTH_SHORT).show()
+            }
+            true
+        } catch (e: Exception) {
+            Log.e("XCSWebView", "savePngToGallery error", e)
+            runOnUiThread {
+                Toast.makeText(this, "Gagal menyimpan screenshot", Toast.LENGTH_SHORT).show()
+            }
+            false
+        }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -157,8 +436,7 @@ class MainActivity : AppCompatActivity() {
             u.contains("account.live.com") ||
             u.contains("sisu.xboxlive.com") ||
             u.contains("oauth2") ||
-            u.contains("signin") ||
-            u.contains("login")
+            u.contains("signin")
     }
 
     private fun updateCookieButtonState(url: String?) {
@@ -183,7 +461,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val infoText = TextView(this).apply {
-            text = "Paste cookie format Cookie-Editor (JSON), Netscape (.txt), atau Header (name=value; ...).\nMenulis HttpOnly/Secure langsung ke CookieManager WebView."
+            text = "Profil aktif: $activeProfileName\nPaste cookie format Cookie-Editor (JSON), Netscape (.txt), atau Header (name=value; ...)."
             setTextColor(Color.parseColor("#FFB4BCC8"))
             textSize = 11.5f
             setPadding(0, 0, 0, dp(8))
@@ -207,55 +485,31 @@ class MainActivity : AppCompatActivity() {
             }
             setPadding(dp(10), dp(10), dp(10), dp(10))
         }
-        container.addView(
-            input,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
+        container.addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             setPadding(0, dp(10), 0, 0)
         }
-
-        val btnExport = Button(this).apply {
-            text = "Export"
-            textSize = 11.5f
-            isAllCaps = false
-        }
-        val btnClear = Button(this).apply {
-            text = "Clear"
-            textSize = 11.5f
-            isAllCaps = false
-        }
-        val btnCopy = Button(this).apply {
-            text = "Copy"
-            textSize = 11.5f
-            isAllCaps = false
-        }
-        btnRow.addView(btnExport)
-        btnRow.addView(btnCopy)
-        btnRow.addView(btnClear)
+        val btnExport = Button(this).apply { text = "Export"; textSize = 11.5f; isAllCaps = false }
+        val btnCopy = Button(this).apply { text = "Copy"; textSize = 11.5f; isAllCaps = false }
+        val btnClear = Button(this).apply { text = "Clear"; textSize = 11.5f; isAllCaps = false }
+        btnRow.addView(btnExport); btnRow.addView(btnCopy); btnRow.addView(btnClear)
         container.addView(btnRow)
 
         val scroll = ScrollView(this).apply { addView(container) }
-
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Cookie Editor (WebView)")
+            .setTitle("Cookie Editor · $activeProfileName")
             .setView(scroll)
             .setPositiveButton("Import & Login", null)
             .setNegativeButton("Tutup", null)
             .create()
 
         btnExport.setOnClickListener {
-            val exported = exportCookiesText(currentUrl)
-            input.setText(exported)
-            Toast.makeText(this, "Cookie saat ini ditampilkan (tanpa nilai HttpOnly tersembunyi)", Toast.LENGTH_SHORT).show()
+            input.setText(exportCookiesText(currentUrl))
+            Toast.makeText(this, "Cookie saat ini ditampilkan", Toast.LENGTH_SHORT).show()
         }
-
         btnCopy.setOnClickListener {
             val txt = input.text?.toString() ?: ""
             if (txt.isNotBlank()) {
@@ -264,18 +518,16 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Disalin ke clipboard", Toast.LENGTH_SHORT).show()
             }
         }
-
         btnClear.setOnClickListener {
             val cm = CookieManager.getInstance()
             cm.removeAllCookies {
                 cm.flush()
                 runOnUiThread {
-                    Toast.makeText(this, "Semua cookie WebView dihapus", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Cookie profil '$activeProfileName' dihapus", Toast.LENGTH_SHORT).show()
                     input.setText("")
                 }
             }
         }
-
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val raw = input.text?.toString()?.trim() ?: ""
@@ -285,38 +537,25 @@ class MainActivity : AppCompatActivity() {
                 }
                 val result = importCookiesSmart(raw, currentUrl)
                 if (result.first > 0) {
-                    Toast.makeText(
-                        this,
-                        "Berhasil impor ${result.first} cookie (${result.second}). Memuat Xbox...",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    Toast.makeText(this, "Berhasil impor ${result.first} cookie (${result.second}). Memuat Xbox...", Toast.LENGTH_LONG).show()
                     dialog.dismiss()
                     webView.tag = null
                     loadXboxWithSavedRegion()
                 } else {
-                    Toast.makeText(
-                        this,
-                        "Format cookie tidak terbaca. Gunakan JSON Cookie-Editor, Netscape .txt, atau name=value;",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    Toast.makeText(this, "Format cookie tidak terbaca", Toast.LENGTH_LONG).show()
                 }
             }
         }
-
         dialog.show()
     }
 
     private fun exportCookiesText(currentUrl: String): String {
         val cm = CookieManager.getInstance()
-        val urls = listOf(currentUrl, "https://www.xbox.com", "https://login.live.com", "https://login.microsoftonline.com")
-            .distinct()
+        val urls = listOf(currentUrl, "https://www.xbox.com", "https://login.live.com", "https://login.microsoftonline.com").distinct()
         val sb = StringBuilder()
         for (u in urls) {
             val c = cm.getCookie(u)
-            if (!c.isNullOrBlank()) {
-                sb.append("# ").append(u).append("\n")
-                sb.append(c).append("\n\n")
-            }
+            if (!c.isNullOrBlank()) sb.append("# ").append(u).append("\n").append(c).append("\n\n")
         }
         return if (sb.isEmpty()) "(Kosong)" else sb.toString().trim()
     }
@@ -328,173 +567,94 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setOneCookie(
-        cm: CookieManager,
-        name: String,
-        value: String,
-        domainRaw: String?,
-        pathRaw: String?,
-        secure: Boolean,
-        httpOnly: Boolean,
-        sameSiteRaw: String?,
-        expiresEpoch: Double?,
-        fallbackUrl: String
+        cm: CookieManager, name: String, value: String, domainRaw: String?,
+        pathRaw: String?, secure: Boolean, httpOnly: Boolean, sameSiteRaw: String?,
+        expiresEpoch: Double?, fallbackUrl: String
     ): Boolean {
         val cleanName = name.trim()
         if (cleanName.isEmpty()) return false
         val isHostPrefix = cleanName.startsWith("__Host-")
         val path = if (isHostPrefix) "/" else (pathRaw?.takeIf { it.isNotBlank() } ?: "/")
-
-        val fallbackHost = try {
-            Uri.parse(fallbackUrl).host ?: "www.xbox.com"
-        } catch (_: Exception) {
-            "www.xbox.com"
-        }
-
+        val fallbackHost = try { Uri.parse(fallbackUrl).host ?: "www.xbox.com" } catch (_: Exception) { "www.xbox.com" }
         val domainClean = (domainRaw ?: "").trim()
         val hostNoDot = if (domainClean.isNotEmpty()) domainClean.trimStart('.') else fallbackHost
-        val targetUrl = (if (secure || isHostPrefix) "https://" else "https://") + hostNoDot + path
-
-        val parts = mutableListOf<String>()
-        parts.add("$cleanName=$value")
-        parts.add("Path=$path")
-
-        // Sesuai RFC 6265bis: cookie __Host- TIDAK BOLEH memiliki atribut Domain
-        if (!isHostPrefix && domainClean.isNotEmpty()) {
-            parts.add("Domain=$domainClean")
-        }
-
-        if (expiresEpoch != null && expiresEpoch > 0) {
-            parts.add("Expires=${formatHttpDate(expiresEpoch)}")
-        }
+        val targetUrl = "https://$hostNoDot$path"
+        val parts = mutableListOf("$cleanName=$value", "Path=$path")
+        if (!isHostPrefix && domainClean.isNotEmpty()) parts.add("Domain=$domainClean")
+        if (expiresEpoch != null && expiresEpoch > 0) parts.add("Expires=${formatHttpDate(expiresEpoch)}")
         if (secure || isHostPrefix) parts.add("Secure")
         if (httpOnly) parts.add("HttpOnly")
-
         when ((sameSiteRaw ?: "").lowercase(Locale.ROOT)) {
-            "no_restriction", "none" -> {
-                parts.add("SameSite=None")
-                if (!parts.contains("Secure")) parts.add("Secure")
-            }
+            "no_restriction", "none" -> { parts.add("SameSite=None"); if (!parts.contains("Secure")) parts.add("Secure") }
             "lax" -> parts.add("SameSite=Lax")
             "strict" -> parts.add("SameSite=Strict")
         }
-
-        return try {
-            cm.setCookie(targetUrl, parts.joinToString("; "))
-            true
-        } catch (_: Exception) {
-            false
-        }
+        return try { cm.setCookie(targetUrl, parts.joinToString("; ")); true } catch (_: Exception) { false }
     }
 
     private fun importCookiesSmart(raw: String, fallbackUrl: String): Pair<Int, String> {
         val cm = CookieManager.getInstance()
         var count = 0
-
-        // 1. JSON Array atau {"cookies":[...]} (format ekstensi Cookie-Editor / EditThisCookie)
         if (raw.startsWith("[") || raw.startsWith("{")) {
             try {
-                val arr: JSONArray = if (raw.startsWith("[")) {
-                    JSONArray(raw)
-                } else {
+                val arr = if (raw.startsWith("[")) JSONArray(raw) else {
                     val obj = JSONObject(raw)
-                    when {
-                        obj.has("cookies") -> obj.getJSONArray("cookies")
-                        else -> JSONArray().put(obj)
-                    }
+                    if (obj.has("cookies")) obj.getJSONArray("cookies") else JSONArray().put(obj)
                 }
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val name = o.optString("name", "")
                     val value = o.optString("value", "")
                     val hostOnly = o.optBoolean("hostOnly", false)
-                    val domain = if (hostOnly) "" else o.optString("domain", "")
-                    val path = o.optString("path", "/")
-                    val secure = o.optBoolean("secure", true)
-                    val httpOnly = o.optBoolean("httpOnly", false)
-                    val sameSite = o.optString("sameSite", "")
-                    val isSession = o.optBoolean("session", false)
+                    val rawDom = o.optString("domain", "")
+                    val passDomain = if (hostOnly) null else rawDom
+                    val urlForHost = if (hostOnly && rawDom.isNotBlank()) "https://${rawDom.trimStart('.')}/" else fallbackUrl
                     val exp = when {
-                        isSession -> null
+                        o.optBoolean("session", false) -> null
                         o.has("expirationDate") -> o.optDouble("expirationDate", 0.0).takeIf { it > 0 }
                         o.has("expires") -> o.optDouble("expires", 0.0).takeIf { it > 0 }
                         else -> null
                     }
-                    // Jika hostOnly=true tetapi domain masih ada, pakai sebagai targetUrl host tanpa atribut Domain
-                    val effectiveDomain = if (hostOnly && domain.isEmpty()) o.optString("domain", "").trimStart('.') else domain
-                    val passDomain = if (hostOnly) null else effectiveDomain
-                    val urlForHost = if (hostOnly && effectiveDomain.isNotEmpty()) "https://$effectiveDomain/" else fallbackUrl
-                    if (setOneCookie(cm, name, value, passDomain, path, secure, httpOnly, sameSite, exp, urlForHost)) {
-                        count++
-                    }
+                    if (setOneCookie(cm, name, value, passDomain, o.optString("path", "/"), o.optBoolean("secure", true), o.optBoolean("httpOnly", false), o.optString("sameSite", ""), exp, urlForHost)) count++
                 }
                 cm.flush()
                 if (count > 0) return Pair(count, "JSON")
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
-
-        // 2. Netscape cookies.txt (7 kolom dipisahkan TAB, mendukung prefix #HttpOnly_)
         if (raw.contains("\t")) {
-            val lines = raw.split(Regex("\\r?\\n"))
-            for (rawLine in lines) {
+            for (rawLine in raw.split(Regex("\\r?\\n"))) {
                 var line = rawLine.trim()
                 if (line.isEmpty()) continue
                 var httpOnly = false
-                if (line.startsWith("#HttpOnly_")) {
-                    httpOnly = true
-                    line = line.removePrefix("#HttpOnly_")
-                } else if (line.startsWith("#")) {
-                    continue
-                }
+                if (line.startsWith("#HttpOnly_")) { httpOnly = true; line = line.removePrefix("#HttpOnly_") }
+                else if (line.startsWith("#")) continue
                 val cols = line.split("\t", limit = 7)
                 if (cols.size < 7) continue
-                val domain = cols[0].trim()
-                val path = cols[2].trim().ifEmpty { "/" }
-                val secure = cols[3].equals("TRUE", ignoreCase = true)
-                val exp = cols[4].toDoubleOrNull()?.takeIf { it > 0 }
-                val name = cols[5].trim()
-                val value = cols[6]
-                if (setOneCookie(cm, name, value, domain, path, secure, httpOnly, null, exp, fallbackUrl)) {
-                    count++
-                }
+                if (setOneCookie(cm, cols[5].trim(), cols[6], cols[0].trim(), cols[2].trim().ifEmpty { "/" }, cols[3].equals("TRUE", true), httpOnly, null, cols[4].toDoubleOrNull()?.takeIf { it > 0 }, fallbackUrl)) count++
             }
             cm.flush()
             if (count > 0) return Pair(count, "Netscape")
         }
-
-        // 3. Header string (name1=value1; name2=value2; ...)
         if (raw.contains("=")) {
-            val pairs = raw.split(";")
-            for (pair in pairs) {
+            for (pair in raw.split(";")) {
                 val eq = pair.indexOf('=')
                 if (eq <= 0) continue
-                val name = pair.substring(0, eq).trim()
-                val value = pair.substring(eq + 1).trim()
-                if (name.isEmpty()) continue
-                if (setOneCookie(cm, name, value, null, "/", true, false, null, null, fallbackUrl)) {
-                    count++
-                }
+                if (setOneCookie(cm, pair.substring(0, eq).trim(), pair.substring(eq + 1).trim(), null, "/", true, false, null, null, fallbackUrl)) count++
             }
             cm.flush()
             if (count > 0) return Pair(count, "Header")
         }
-
         return Pair(0, "Unknown")
     }
 
-    private fun getSavedUaMode(): String {
-        val prefs = getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-        return prefs.getString(keyUaMode, "tizen") ?: "tizen"
-    }
+    private fun getSavedUaMode(): String =
+        getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).getString(keyUaMode, "tizen") ?: "tizen"
 
-    private fun resolveUserAgent(mode: String): String {
-        return if (mode.equals("edge", ignoreCase = true)) uaEdgeDesktop else uaTizen
-    }
+    private fun resolveUserAgent(mode: String): String =
+        if (mode.equals("edge", ignoreCase = true)) uaEdgeForProfile() else uaTizenForProfile()
 
-    private fun getSavedRegionIp(): String {
-        val prefs = getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-        return prefs.getString(keyRegionIp, "") ?: ""
-    }
+    private fun getSavedRegionIp(): String =
+        getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).getString(keyRegionIp, "") ?: ""
 
     private fun loadXboxWithSavedRegion() {
         val ip = getSavedRegionIp().trim()
@@ -503,16 +663,12 @@ class MainActivity : AppCompatActivity() {
             headers["X-Forwarded-For"] = ip
             headers["X-Real-IP"] = ip
         }
-        if (headers.isNotEmpty()) {
-            webView.loadUrl("https://www.xbox.com/play", headers)
-        } else {
-            webView.loadUrl("https://www.xbox.com/play")
-        }
+        if (headers.isNotEmpty()) webView.loadUrl("https://www.xbox.com/play", headers)
+        else webView.loadUrl("https://www.xbox.com/play")
     }
 
-    private fun readAssetText(path: String): String {
-        return assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
-    }
+    private fun readAssetText(path: String): String =
+        assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
 
     private fun injectExtensionSuite(view: WebView) {
         val pageKey = "xcs_loaded_" + (view.url ?: "")
@@ -593,8 +749,6 @@ class MainActivity : AppCompatActivity() {
               };
             })();
         """.trimIndent()
-
-        // Inject langsung tanpa eval() agar tidak diblokir CSP unsafe-eval xbox.com
         view.evaluateJavascript(polyfill, null)
 
         val scripts = listOf(
@@ -605,12 +759,8 @@ class MainActivity : AppCompatActivity() {
             "xcloud_suite/overlay.js"
         )
         for (path in scripts) {
-            try {
-                val js = readAssetText(path)
-                view.evaluateJavascript(js, null)
-            } catch (e: Exception) {
-                Log.e("XCSWebView", "Failed to inject $path", e)
-            }
+            try { view.evaluateJavascript(readAssetText(path), null) }
+            catch (e: Exception) { Log.e("XCSWebView", "Failed to inject $path", e) }
         }
     }
 
@@ -631,31 +781,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface
-        fun getAppVersion(): String = "6.1.0"
-
-        @JavascriptInterface
-        fun getUaMode(): String = getSavedUaMode()
+        @JavascriptInterface fun getAppVersion(): String = "6.2.0"
+        @JavascriptInterface fun getProfileName(): String = activeProfileName
+        @JavascriptInterface fun openProfilePicker() { runOnUiThread { showProfilePickerDialog() } }
+        @JavascriptInterface fun saveScreenshot(dataUrl: String, fileName: String): Boolean = savePngToGallery(dataUrl, fileName)
+        @JavascriptInterface fun getUaMode(): String = getSavedUaMode()
 
         @JavascriptInterface
         fun setUaMode(mode: String, reload: Boolean) {
             val clean = if (mode.equals("edge", ignoreCase = true)) "edge" else "tizen"
-            val prefs = ctx.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-            prefs.edit().putString(keyUaMode, clean).apply()
+            ctx.getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).edit().putString(keyUaMode, clean).apply()
             runOnUiThread {
                 webView.settings.userAgentString = resolveUserAgent(clean)
-                Toast.makeText(
-                    ctx,
-                    if (clean == "tizen") "UA: Samsung Smart TV (1080p HQ)" else "UA: Desktop Edge",
-                    Toast.LENGTH_SHORT
-                ).show()
-                if (reload) {
-                    webView.tag = null
-                    loadXboxWithSavedRegion()
-                }
+                Toast.makeText(ctx, if (clean == "tizen") "UA: Samsung Smart TV (1080p HQ)" else "UA: Desktop Edge", Toast.LENGTH_SHORT).show()
+                if (reload) { webView.tag = null; loadXboxWithSavedRegion() }
             }
         }
-
 
         @JavascriptInterface
         fun fetchGitHubCard(username: String) {
@@ -664,29 +805,19 @@ class MainActivity : AppCompatActivity() {
                 try {
                     fun httpGetText(urlStr: String): String {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                            requestMethod = "GET"
-                            connectTimeout = 8000
-                            readTimeout = 8000
+                            requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.0.1")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.2.0")
                         }
                         try {
-                            if (conn.responseCode in 200..299) {
-                                return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                            }
+                            if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                             throw RuntimeException("HTTP ${conn.responseCode}")
-                        } finally {
-                            conn.disconnect()
-                        }
+                        } finally { conn.disconnect() }
                     }
-
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                            requestMethod = "GET"
-                            connectTimeout = 8000
-                            readTimeout = 8000
-                            instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.0.1")
+                            requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/6.2.0")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {
@@ -694,70 +825,33 @@ class MainActivity : AppCompatActivity() {
                                 val mime = conn.contentType?.substringBefore(";")?.ifBlank { "image/png" } ?: "image/png"
                                 "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
                             } else null
-                        } catch (_: Exception) {
-                            null
-                        } finally {
-                            conn.disconnect()
-                        }
+                        } catch (_: Exception) { null } finally { conn.disconnect() }
                     }
-
                     val userJson = JSONObject(httpGetText("https://api.github.com/users/$safeUser"))
-                    val reposJson = try {
-                        JSONArray(httpGetText("https://api.github.com/users/$safeUser/repos?sort=updated&per_page=4"))
-                    } catch (_: Exception) {
-                        JSONArray()
-                    }
+                    val reposJson = try { JSONArray(httpGetText("https://api.github.com/users/$safeUser/repos?sort=updated&per_page=4")) } catch (_: Exception) { JSONArray() }
                     val avUrl = userJson.optString("avatar_url", "")
-                    if (avUrl.isNotBlank()) {
-                        val dataUrl = httpGetDataUrl(avUrl)
-                        if (!dataUrl.isNullOrBlank()) userJson.put("avatar_data_url", dataUrl)
-                    }
+                    if (avUrl.isNotBlank()) httpGetDataUrl(avUrl)?.let { userJson.put("avatar_data_url", it) }
                     val payload = JSONObject().put("user", userJson).put("repos", reposJson).toString()
-                    runOnUiThread {
-                        webView.evaluateJavascript("window.__xcsOnGhData && window.__xcsOnGhData($payload);", null)
-                    }
+                    runOnUiThread { webView.evaluateJavascript("window.__xcsOnGhData && window.__xcsOnGhData($payload);", null) }
                 } catch (_: Exception) {
-                    runOnUiThread {
-                        webView.evaluateJavascript("window.__xcsOnGhData && window.__xcsOnGhData(null);", null)
-                    }
+                    runOnUiThread { webView.evaluateJavascript("window.__xcsOnGhData && window.__xcsOnGhData(null);", null) }
                 }
             }
         }
 
-        @JavascriptInterface
-        fun openCookieEditor() {
-            runOnUiThread { showCookieEditorDialog() }
+        @JavascriptInterface fun openCookieEditor() { runOnUiThread { showCookieEditorDialog() } }
+        @JavascriptInterface fun getRegionIp(): String = getSavedRegionIp()
+        @JavascriptInterface fun setRegionIp(ip: String) {
+            ctx.getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).edit().putString(keyRegionIp, ip.trim()).apply()
         }
-
-        @JavascriptInterface
-        fun getRegionIp(): String = getSavedRegionIp()
-
-        @JavascriptInterface
-        fun setRegionIp(ip: String) {
-            val clean = ip.trim()
-            val prefs = ctx.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-            prefs.edit().putString(keyRegionIp, clean).apply()
-        }
-
-        @JavascriptInterface
-        fun reloadWithRegion(ip: String) {
+        @JavascriptInterface fun reloadWithRegion(ip: String) {
             setRegionIp(ip)
             runOnUiThread {
-                Toast.makeText(
-                    ctx,
-                    if (ip.isNotBlank()) "Reload Region Bypass: $ip" else "Reload tanpa Region Bypass",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(ctx, if (ip.isNotBlank()) "Reload Region Bypass: $ip" else "Reload tanpa Region Bypass", Toast.LENGTH_SHORT).show()
                 webView.tag = null
                 loadXboxWithSavedRegion()
             }
         }
-
-        @JavascriptInterface
-        fun showToast(msg: String) {
-            runOnUiThread {
-                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
-            }
-        }
+        @JavascriptInterface fun showToast(msg: String) { runOnUiThread { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() } }
     }
 }
