@@ -694,7 +694,6 @@ class XboxStreamClient(
     private fun maybeSendMessageHandshake() {
         if (handshakeSent.get() || stopped.get()) return
         val allOpen =
-            chatChannel?.state() == DataChannel.State.OPEN &&
             controlChannel?.state() == DataChannel.State.OPEN &&
             inputChannel?.state() == DataChannel.State.OPEN &&
             messageChannel?.state() == DataChannel.State.OPEN
@@ -708,7 +707,7 @@ class XboxStreamClient(
             put("cv", "0")
         }.toString()
         sendText(messageChannel, handshake)
-        AppLogger.i(tag, "All 4 DataChannels OPEN — sent messageV1 Handshake")
+        AppLogger.i(tag, "Core DataChannels OPEN (chat=${chatChannel?.state()}) — sent messageV1 Handshake")
 
         // Guard against silent handshake stall
         val timeout = Runnable {
@@ -790,39 +789,57 @@ class XboxStreamClient(
             }.toString())
         }.toString())
 
-        // 2. Control authorizationRequest
-        sendText(controlChannel, JSONObject().apply {
-            put("message", "authorizationRequest")
-            put("accessKey", "4FE36350-9806-4473-B8A3-97E444D36A72")
-        }.toString())
-
-        // 3. Gamepad registration sequence (added -> removed -> added)
-        for (wasAdded in listOf(true, false, true)) {
-            sendText(controlChannel, JSONObject().apply {
-                put("message", "gamepadChanged")
-                put("gamepadIndex", 0)
-                put("wasAdded", wasAdded)
-            }.toString())
-        }
-
-        // 4. Keyframe request
-        requestKeyframe()
-
-        // 5. Client metadata binary report (15 bytes: 14-byte header + maxTouchPoints)
-        val meta = ByteBuffer.allocate(15).order(ByteOrder.LITTLE_ENDIAN)
-        meta.putShort(8.toShort()) // ReportClientMetadata
-        meta.putInt(inputSequence.incrementAndGet())
-        meta.putDouble(SystemClock.elapsedRealtime().toDouble())
-        meta.put(10.toByte())
-        meta.flip()
-        try {
-            inputChannel?.send(DataChannel.Buffer(meta, true))
-        } catch (e: Exception) {
-            AppLogger.w(tag, "clientMetadata send warn: ${e.message}")
-        }
-
+        AppLogger.i(tag, "Init[1/4]: sent 6 message config JSONs")
         emitStage("PLAYING", "Handshake selesai • $activeOffering aktif")
         notifyConnectedOnce()
+
+        // Stagger control & input init by 500ms to pinpoint any server-side rejection
+        mainHandler.postDelayed({
+            if (stopped.get() || controlChannel?.state() != DataChannel.State.OPEN) {
+                AppLogger.w(tag, "Init[2/4] skipped (control=${controlChannel?.state()})")
+                return@postDelayed
+            }
+            sendText(controlChannel, JSONObject().apply {
+                put("message", "authorizationRequest")
+                put("accessKey", "4FE36350-9806-4473-B8A3-97E444D36A72")
+            }.toString())
+            AppLogger.i(tag, "Init[2/4]: sent authorizationRequest")
+        }, 500L)
+
+        mainHandler.postDelayed({
+            if (stopped.get() || controlChannel?.state() != DataChannel.State.OPEN) {
+                AppLogger.w(tag, "Init[3/4] skipped (control=${controlChannel?.state()})")
+                return@postDelayed
+            }
+            for (wasAdded in listOf(true, false, true)) {
+                sendText(controlChannel, JSONObject().apply {
+                    put("message", "gamepadChanged")
+                    put("gamepadIndex", 0)
+                    put("wasAdded", wasAdded)
+                }.toString())
+            }
+            requestKeyframe()
+            AppLogger.i(tag, "Init[3/4]: sent gamepadChanged + videoKeyframeRequested")
+        }, 1000L)
+
+        mainHandler.postDelayed({
+            if (stopped.get() || inputChannel?.state() != DataChannel.State.OPEN) {
+                AppLogger.w(tag, "Init[4/4] skipped (input=${inputChannel?.state()})")
+                return@postDelayed
+            }
+            val meta = ByteBuffer.allocate(15).order(ByteOrder.LITTLE_ENDIAN)
+            meta.putShort(8.toShort()) // ReportClientMetadata
+            meta.putInt(inputSequence.incrementAndGet())
+            meta.putDouble(SystemClock.elapsedRealtime().toDouble())
+            meta.put(10.toByte())
+            meta.flip()
+            try {
+                inputChannel?.send(DataChannel.Buffer(meta, true))
+                AppLogger.i(tag, "Init[4/4]: sent ReportClientMetadata (15B)")
+            } catch (e: Exception) {
+                AppLogger.w(tag, "clientMetadata send warn: ${e.message}")
+            }
+        }, 1500L)
     }
 
     private fun notifyConnectedOnce() {
