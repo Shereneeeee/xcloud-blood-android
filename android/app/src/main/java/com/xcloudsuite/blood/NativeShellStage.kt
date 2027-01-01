@@ -76,6 +76,7 @@ class NativeShellStage(
     private var ssLastTrackKey: String = ""
     private var topChromeBar: View? = null
     private var screenSaverOverlay: FrameLayout? = null
+    private var mainShellView: View? = null
 
     private fun stopScreenSaverHooks() {
         ssTicker?.let { ssHandler.removeCallbacks(it) }
@@ -86,10 +87,21 @@ class NativeShellStage(
 
     fun hideScreenSaver(animate: Boolean = true) {
         stopScreenSaverHooks()
+        val sh = mainShellView
         val ov = screenSaverOverlay ?: return
-        if (ov.visibility != View.VISIBLE) return
+        if (ov.visibility != View.VISIBLE) {
+            sh?.visibility = View.VISIBLE
+            sh?.alpha = 1f
+            sh?.translationY = 0f
+            return
+        }
         if (animate) {
-            ov.animate().alpha(0f).translationY(-dp(28).toFloat()).setDuration(240L).withEndAction {
+            sh?.visibility = View.VISIBLE
+            sh?.alpha = 0f
+            sh?.translationY = dp(18).toFloat()
+            sh?.animate()?.alpha(1f)?.translationY(0f)?.setDuration(260L)
+                ?.setInterpolator(DecelerateInterpolator())?.start()
+            ov.animate().alpha(0f).translationY(-dp(28).toFloat()).setDuration(220L).withEndAction {
                 ov.visibility = View.GONE
                 ov.alpha = 1f
                 ov.translationY = 0f
@@ -98,6 +110,9 @@ class NativeShellStage(
             ov.visibility = View.GONE
             ov.alpha = 1f
             ov.translationY = 0f
+            sh?.visibility = View.VISIBLE
+            sh?.alpha = 1f
+            sh?.translationY = 0f
         }
     }
 
@@ -354,8 +369,13 @@ class NativeShellStage(
             }
         }
 
+        mainShellView?.animate()?.alpha(0f)?.translationY(dp(20).toFloat())?.setDuration(220L)
+            ?.withEndAction {
+                mainShellView?.visibility = View.GONE
+                mainShellView?.translationY = 0f
+            }?.start()
         ov.alpha = 0f
-        ov.translationY = -dp(24).toFloat()
+        ov.translationY = -dp(20).toFloat()
         ov.visibility = View.VISIBLE
         ov.animate().alpha(1f).translationY(0f).setDuration(280L)
             .setInterpolator(DecelerateInterpolator()).start()
@@ -917,10 +937,11 @@ class NativeShellStage(
     private fun buildChrome() {
         val shell = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(14), dp(24), dp(14))
+            setPadding(dp(30), dp(18), dp(30), dp(18))
             clipChildren = false
             clipToPadding = false
         }
+        mainShellView = shell
 
         // === TOP CONSOLE BAR ===
         val topBar = LinearLayout(context).apply {
@@ -1097,7 +1118,7 @@ class NativeShellStage(
     private fun buildBerandaTab(): View {
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(2), dp(4), dp(14))
+            setPadding(dp(6), dp(4), dp(6), dp(12))
         }
 
         val auth = callbacks.getAuthState()
@@ -1153,6 +1174,8 @@ class NativeShellStage(
         val scroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             clipToPadding = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(18))
         }
         val contentContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -1258,7 +1281,13 @@ class NativeShellStage(
                 setPadding(dp(2), dp(8), dp(2), dp(7))
             }
             railsCol.addView(hdr)
-            val hs = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+            val hs = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                clipToPadding = false
+                setPadding(dp(4), dp(2), dp(8), dp(4))
+                isHorizontalFadingEdgeEnabled = true
+                setFadingEdgeLength(dp(18))
+            }
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             for ((idx, game) in items.take(14).withIndex()) {
                 val card = buildGameCard(game, widthDp = 176, artHeightDp = 98)
@@ -1647,7 +1676,12 @@ class NativeShellStage(
     // TAB 3: SETTINGS (xCloud Suite Full Feature Integration)
     // =========================================================================
     private fun buildSettingsTab(): View {
-        val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(16))
+        }
         activeSettingsScroll = scroll
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -2091,7 +2125,12 @@ class NativeShellStage(
     // TAB 4: PROFILE (Active Profile + Xbox Auth Status + Switch/Manage + Credit)
     // =========================================================================
     private fun buildProfileTab(): View {
-        val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(16))
+        }
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(20))
