@@ -324,7 +324,7 @@ class MainActivity : AppCompatActivity() {
             Color.parseColor(activeProfileColor)
             activeProfileColor
         } catch (_: Exception) {
-            "#3B82F6"
+            "#60A5FA"
         }
         val accentColor = Color.parseColor(accentHex)
 
@@ -335,196 +335,109 @@ class MainActivity : AppCompatActivity() {
         profileIntroOverlay.scaleY = 1f
         profileIntroOverlay.visibility = View.VISIBLE
 
-        val ambientBg = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
+        // Latar gelap bernuansa biru-malam PS5 yang tenang (tanpa partikel ramai)
+        profileIntroOverlay.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
             intArrayOf(
-                Color.argb(255, 7, 15, 32),
-                Color.argb(255, 4, 8, 17),
-                Color.argb(255, 2, 4, 8)
+                Color.parseColor("#FF0B1424"),
+                Color.parseColor("#FF060910"),
+                Color.parseColor("#FF030407")
             )
         )
-        profileIntroOverlay.background = ambientBg
 
-        // Partikel bokeh lembut bergerak naik sepanjang intro
-        val particleLayer = FrameLayout(this)
-        val dm = resources.displayMetrics
-        val wPx = if (dm.widthPixels > 0) dm.widthPixels else 1920
-        val hPx = if (dm.heightPixels > 0) dm.heightPixels else 1080
-        val particleSpecs = listOf(
-            Triple(0.08f, 0.78f, 9), Triple(0.16f, 0.62f, 6), Triple(0.24f, 0.88f, 11),
-            Triple(0.32f, 0.72f, 5), Triple(0.41f, 0.90f, 8), Triple(0.49f, 0.76f, 6),
-            Triple(0.57f, 0.85f, 12), Triple(0.65f, 0.66f, 7), Triple(0.73f, 0.80f, 9),
-            Triple(0.81f, 0.68f, 5), Triple(0.89f, 0.86f, 10), Triple(0.94f, 0.58f, 6),
-            Triple(0.19f, 0.36f, 5), Triple(0.82f, 0.34f, 6)
-        )
-        for ((idx, spec) in particleSpecs.withIndex()) {
-            val (rx, ry, sizeDp) = spec
-            val dot = View(this).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(
-                        when (idx % 3) {
-                            0 -> accentColor
-                            1 -> Color.parseColor("#FF93C5FD")
-                            else -> Color.parseColor("#FFE2E8F0")
-                        }
-                    )
-                }
-                alpha = 0f
-                translationX = wPx * rx
-                translationY = hPx * ry
+        // Satu sapuan cahaya atmosferik lembut di latar belakang (tenang & berkelas)
+        val ambientSheen = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dp(260).toFloat()
+                colors = intArrayOf(
+                    Color.argb(46, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
+                    Color.argb(26, 148, 184, 232),
+                    Color.argb(0, 10, 16, 28)
+                )
             }
-            particleLayer.addView(dot, FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp)))
-            dot.animate()
-                .alpha(if (idx % 3 == 2) 0.22f else 0.36f)
-                .translationY(hPx * (ry - 0.34f))
-                .setStartDelay(idx * 90L)
-                .setDuration(4200L)
-                .setInterpolator(AccelerateDecelerateInterpolator())
-                .start()
+            alpha = 0f
+            scaleX = 0.92f
+            scaleY = 0.92f
         }
         profileIntroOverlay.addView(
-            particleLayer,
+            ambientSheen,
+            FrameLayout.LayoutParams(dp(520), dp(520), Gravity.CENTER).apply { bottomMargin = dp(24) }
+        )
+
+        // Susunan utama di tengah layar
+        val centerCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(32), dp(24), dp(32), dp(24))
+        }
+
+        // Avatar profil bersih tanpa bingkai kotak berputar
+        val avatarSize = 96
+        val avatarView = buildProfileAvatarView(
+            activeProfileName,
+            accentHex,
+            activeProfileAvatarPath,
+            avatarSize,
+            isCurrent = false
+        ).apply {
+            alpha = 0f
+            scaleX = 0.92f
+            scaleY = 0.92f
+            translationY = dp(6).toFloat()
+        }
+        // Tambahkan rim tipis platinum yang sangat halus di atas avatar
+        val subtleRim = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.parseColor("#55E2E8F0"))
+            }
+        }
+        avatarView.addView(
+            subtleRim,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-
-        // Aura radial berlapis
-        val outerAura = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                gradientType = GradientDrawable.RADIAL_GRADIENT
-                gradientRadius = dp(195).toFloat()
-                colors = intArrayOf(
-                    Color.argb(105, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
-                    Color.argb(0, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-                )
-            }
-            alpha = 0f
-            scaleX = 0.72f
-            scaleY = 0.72f
-        }
-        profileIntroOverlay.addView(
-            outerAura,
-            FrameLayout.LayoutParams(dp(390), dp(390), Gravity.CENTER).apply { bottomMargin = dp(32) }
+        centerCol.addView(
+            avatarView,
+            LinearLayout.LayoutParams(dp(avatarSize), dp(avatarSize)).apply { bottomMargin = dp(22) }
         )
 
-        val innerAura = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                gradientType = GradientDrawable.RADIAL_GRADIENT
-                gradientRadius = dp(120).toFloat()
-                colors = intArrayOf(
-                    Color.argb(80, 226, 238, 255),
-                    Color.argb(0, 226, 238, 255)
-                )
-            }
-            alpha = 0f
-            scaleX = 0.65f
-            scaleY = 0.65f
-        }
-        profileIntroOverlay.addView(
-            innerAura,
-            FrameLayout.LayoutParams(dp(240), dp(240), Gravity.CENTER).apply { bottomMargin = dp(32) }
-        )
-
-        // Wrapper utama (Avatar selalu terlihat, lalu teks fase 1 diganti teks fase 2!)
-        val centerCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(28), dp(22), dp(28), dp(22))
-        }
-
-        val avatarStage = FrameLayout(this)
-
-        val outerRing = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(28).toFloat()
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(1), Color.argb(135, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
-            }
-            alpha = 0f
-            rotation = -26f
-            scaleX = 0.84f
-            scaleY = 0.84f
-        }
-        avatarStage.addView(outerRing, FrameLayout.LayoutParams(dp(136), dp(136), Gravity.CENTER))
-
-        val innerRing = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(24).toFloat()
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(1), Color.parseColor("#66FFFFFF"))
-            }
-            alpha = 0f
-            rotation = 18f
-            scaleX = 0.88f
-            scaleY = 0.88f
-        }
-        avatarStage.addView(innerRing, FrameLayout.LayoutParams(dp(122), dp(122), Gravity.CENTER))
-
-        val avatarView = buildProfileAvatarView(
-            activeProfileName,
-            accentHex,
-            activeProfileAvatarPath,
-            108,
-            isCurrent = true
-        ).apply {
-            alpha = 0f
-            scaleX = 0.78f
-            scaleY = 0.78f
-        }
-        avatarStage.addView(avatarView, FrameLayout.LayoutParams(dp(108), dp(108), Gravity.CENTER))
-
-        centerCol.addView(avatarStage, LinearLayout.LayoutParams(dp(156), dp(156)).apply { bottomMargin = dp(14) })
-
-        // Stage teks (ditumpuk di FrameLayout agar fase loading -> fase welcome transisi halus tanpa lompatan!)
+        // Stage teks ditumpuk agar transisi Fase 1 (Loading) -> Fase 2 (Selamat datang) mulus
         val textStage = FrameLayout(this)
 
-        // === FASE 1: Loading Awal ===
+        // === FASE 1: Loading minimal ala PS5 ===
         val loadingGroup = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             alpha = 1f
         }
-        val eyebrowTv = TextView(this).apply {
-            text = "XCLOUD SUITE  •  EXCLUSIVE SESSION"
-            setTextColor(Color.parseColor("#FF7E96B8"))
-            textSize = 9.5f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            letterSpacing = 0.24f
-            alpha = 0f
-            translationY = dp(8).toFloat()
-        }
-        loadingGroup.addView(eyebrowTv)
-
         val loadStatusTv = TextView(this).apply {
-            text = "Menyiapkan sesi & ruang client terisolasi..."
-            setTextColor(Color.parseColor("#FFB5C7E3"))
-            textSize = 12f
+            text = "Menyiapkan sesi..."
+            setTextColor(Color.parseColor("#FF9FB0C7"))
+            textSize = 12.5f
             gravity = Gravity.CENTER
-            letterSpacing = 0.04f
+            letterSpacing = 0.02f
             alpha = 0f
-            translationY = dp(10).toFloat()
-            setPadding(0, dp(8), 0, dp(16))
+            translationY = dp(6).toFloat()
+            setPadding(0, 0, 0, dp(14))
         }
         loadingGroup.addView(loadStatusTv)
 
         val barTrack = FrameLayout(this).apply {
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#24FFFFFF"))
-                cornerRadius = dp(4).toFloat()
+                setColor(Color.parseColor("#26FFFFFF"))
+                cornerRadius = dp(2).toFloat()
             }
         }
         val barFill = View(this).apply {
             background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = dp(4).toFloat()
+                setColor(Color.parseColor("#FFF1F5F9"))
+                cornerRadius = dp(2).toFloat()
             }
             pivotX = 0f
             scaleX = 0f
@@ -536,7 +449,7 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-        loadingGroup.addView(barTrack, LinearLayout.LayoutParams(dp(230), dp(3)))
+        loadingGroup.addView(barTrack, LinearLayout.LayoutParams(dp(200), dp(2.5f.toInt().coerceAtLeast(2))))
 
         textStage.addView(
             loadingGroup,
@@ -547,7 +460,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // === FASE 2: Tulisan "Selamat datang, [User]" SETELAH loading selesai (ala PS5) ===
+        // === FASE 2: Sapaan tenang ala PS5 setelah loading selesai ===
         val welcomeGroup = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -556,28 +469,38 @@ class MainActivity : AppCompatActivity() {
         }
         val welcomeTv = TextView(this).apply {
             text = "Selamat datang,"
-            setTextColor(Color.parseColor("#FFC3D1E8"))
-            textSize = 16.5f
+            setTextColor(Color.parseColor("#FFA9B9CF"))
+            textSize = 15f
             gravity = Gravity.CENTER
-            letterSpacing = 0.09f
+            letterSpacing = 0.04f
             alpha = 0f
-            translationY = dp(14).toFloat()
+            translationY = dp(8).toFloat()
         }
         welcomeGroup.addView(welcomeTv)
 
         val nameTv = TextView(this).apply {
             text = activeProfileName
             setTextColor(Color.WHITE)
-            textSize = 32f
+            textSize = 30f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             alpha = 0f
-            translationY = dp(18).toFloat()
-            scaleX = 0.94f
-            scaleY = 0.94f
-            setPadding(0, dp(3), 0, 0)
+            translationY = dp(10).toFloat()
+            setPadding(0, dp(2), 0, dp(10))
         }
         welcomeGroup.addView(nameTv)
+
+        val accentRule = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#66E2E8F0"))
+                cornerRadius = dp(1).toFloat()
+            }
+            alpha = 0f
+            scaleX = 0.2f
+        }
+        welcomeGroup.addView(accentRule, LinearLayout.LayoutParams(dp(32), dp(2)))
 
         textStage.addView(
             welcomeGroup,
@@ -588,7 +511,10 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        centerCol.addView(textStage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(104)))
+        centerCol.addView(
+            textStage,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(88))
+        )
 
         profileIntroOverlay.addView(
             centerCol,
@@ -601,30 +527,24 @@ class MainActivity : AppCompatActivity() {
         val decel = DecelerateInterpolator()
         val smooth = AccelerateDecelerateInterpolator()
 
-        // Mulai FASE 1 (0ms -> ~2350ms)
-        outerAura.animate().alpha(1f).scaleX(1.16f).scaleY(1.16f).setDuration(2000L).setInterpolator(smooth).start()
-        innerAura.animate().alpha(0.85f).scaleX(1.08f).scaleY(1.08f).setStartDelay(180L).setDuration(1800L).setInterpolator(smooth).start()
-        outerRing.animate().alpha(0.75f).rotation(6f).scaleX(1f).scaleY(1f).setDuration(1600L).setInterpolator(smooth).start()
-        innerRing.animate().alpha(0.60f).rotation(-5f).scaleX(1f).scaleY(1f).setStartDelay(120L).setDuration(1500L).setInterpolator(smooth).start()
-        avatarView.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(80L).setDuration(720L).setInterpolator(decel).start()
+        // Fase 1 (0ms -> ~2000ms): tenang, halus, tanpa efek berlebih
+        ambientSheen.animate().alpha(0.65f).scaleX(1f).scaleY(1f).setDuration(1400L).setInterpolator(smooth).start()
+        avatarView.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(60L).setDuration(520L).setInterpolator(decel).start()
+        loadStatusTv.animate().alpha(1f).translationY(0f).setStartDelay(140L).setDuration(420L).setInterpolator(decel).start()
+        barFill.animate().scaleX(1f).setStartDelay(200L).setDuration(1750L).setInterpolator(smooth).start()
 
-        eyebrowTv.animate().alpha(0.92f).translationY(0f).setStartDelay(180L).setDuration(640L).setInterpolator(decel).start()
-        loadStatusTv.animate().alpha(0.9f).translationY(0f).setStartDelay(320L).setDuration(640L).setInterpolator(decel).start()
-        barFill.animate().scaleX(1f).setStartDelay(380L).setDuration(1950L).setInterpolator(smooth).start()
-
-        // Transisi ke FASE 2 setelah loading bar selesai (2450ms)
+        // Fase 2 (2050ms -> 3950ms): loading memudar -> "Selamat datang, [Profil]" muncul bersih
         profileIntroOverlay.postDelayed({
             loadingGroup.animate()
                 .alpha(0f)
-                .translationY(dp(-10).toFloat())
-                .setDuration(380L)
+                .translationY(dp(-6).toFloat())
+                .setDuration(280L)
                 .setInterpolator(decel)
                 .withEndAction { loadingGroup.visibility = View.GONE }
                 .start()
 
-            // Sedikit glow-boost saat menyambut user
-            outerAura.animate().scaleX(1.26f).scaleY(1.26f).setDuration(900L).setInterpolator(smooth).start()
-            avatarView.animate().scaleX(1.04f).scaleY(1.04f).setDuration(650L).setInterpolator(decel).start()
+            ambientSheen.animate().alpha(0.95f).scaleX(1.06f).scaleY(1.06f).setDuration(850L).setInterpolator(smooth).start()
+            avatarView.animate().scaleX(1.03f).scaleY(1.03f).setDuration(520L).setInterpolator(decel).start()
 
             welcomeGroup.visibility = View.VISIBLE
             welcomeGroup.alpha = 1f
@@ -632,27 +552,33 @@ class MainActivity : AppCompatActivity() {
             welcomeTv.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setStartDelay(220L)
-                .setDuration(650L)
+                .setStartDelay(160L)
+                .setDuration(480L)
                 .setInterpolator(decel)
                 .start()
 
             nameTv.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .scaleX(1f).scaleY(1f)
-                .setStartDelay(420L)
-                .setDuration(780L)
+                .setStartDelay(280L)
+                .setDuration(560L)
                 .setInterpolator(decel)
                 .start()
-        }, 2450L)
 
-        // Tutup intro secara halus setelah "Selamat datang, [User]" tampil (~4.75 detik total)
+            accentRule.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .setStartDelay(440L)
+                .setDuration(420L)
+                .setInterpolator(decel)
+                .start()
+        }, 2050L)
+
+        // Keluar halus tanpa zoom berlebihan (3950ms -> 4400ms)
         profileIntroOverlay.postDelayed({
             profileIntroOverlay.animate()
                 .alpha(0f)
-                .scaleX(1.05f).scaleY(1.05f)
-                .setDuration(520L)
+                .setDuration(450L)
                 .setInterpolator(decel)
                 .withEndAction {
                     profileIntroOverlay.visibility = View.GONE
@@ -661,7 +587,7 @@ class MainActivity : AppCompatActivity() {
                     profileIntroOverlay.alpha = 1f
                 }
                 .start()
-        }, 4750L)
+        }, 3950L)
     }
 
     private fun switchToProfileAndRestart(profileId: String) {
@@ -859,12 +785,120 @@ class MainActivity : AppCompatActivity() {
         profileGateOverlay.removeAllViews()
         profileGateOverlay.visibility = View.VISIBLE
 
+        // Latar konsol biru-malam berlapis agar layar terasa hidup dan tidak kosong
+        profileGateOverlay.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                Color.parseColor("#FF0D1526"),
+                Color.parseColor("#FF070A12"),
+                Color.parseColor("#FF04060B")
+            )
+        )
+
+        val backdropGlow = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dp(320).toFloat()
+                colors = intArrayOf(
+                    Color.argb(38, 96, 165, 250),
+                    Color.argb(14, 148, 163, 184),
+                    Color.argb(0, 7, 10, 18)
+                )
+            }
+        }
+        profileGateOverlay.addView(
+            backdropGlow,
+            FrameLayout.LayoutParams(dp(640), dp(420), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(-140)
+            }
+        )
+
+        val arr = getProfilesArray()
+        val profileCount = arr.length()
+        val totalTiles = profileCount + 1 // +1 untuk kartu Tambah
+
+        // Hitung ukuran tile adaptif agar 5–6 kartu muat penuh tanpa terpotong di landscape HP
+        val dm = resources.displayMetrics
+        val density = if (dm.density > 0f) dm.density else 1f
+        val screenWidthDp = (dm.widthPixels / density).toInt().coerceAtLeast(360)
+        val safeSideDp = 36
+        val horizontalPaddingDp = 12
+        val tileGapDp = 12
+        val usableWidthDp = (screenWidthDp - (safeSideDp * 2) - (horizontalPaddingDp * 2)).coerceAtLeast(280)
+
+        // Muatkan hingga 6 tile sekaligus; bila lebih dari 6 baru scroll horizontal dari kiri (anti-crop!)
+        val fitCount = totalTiles.coerceAtMost(6)
+        val cardExtraDp = 16 // padding kiri+kanan di dalam setiap kartu
+        val maxFitTileDp = ((usableWidthDp - (tileGapDp * (fitCount - 1))) / fitCount) - cardExtraDp
+        val tileSize = maxFitTileDp.coerceIn(72, 102)
+        val cardWidthDp = tileSize + cardExtraDp
+        val totalRowWidthDp = (totalTiles * cardWidthDp) + ((totalTiles - 1) * tileGapDp)
+        val overflowsScreen = totalRowWidthDp > usableWidthDp
+
         val rootCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(24), dp(18), dp(24), dp(18))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(safeSideDp), dp(16), dp(safeSideDp), dp(14))
         }
 
+        // Top Bar ringkas: identitas app + jumlah profil
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        val brandTv = TextView(this).apply {
+            text = "xCloud Suite"
+            setTextColor(Color.parseColor("#FFE2E8F0"))
+            textSize = 13.5f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.02f
+        }
+        topBar.addView(brandTv)
+
+        val countBadge = TextView(this).apply {
+            text = "$profileCount Profil"
+            setTextColor(Color.parseColor("#FF9FB0C7"))
+            textSize = 11f
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#18FFFFFF"))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#22FFFFFF"))
+            }
+        }
+        topBar.addView(countBadge, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { leftMargin = dp(10) })
+
+        val topSpacer = View(this)
+        topBar.addView(topSpacer, LinearLayout.LayoutParams(0, 1, 1f))
+
+        val modeHint = TextView(this).apply {
+            text = if (manageProfilesMode) "Mode Kelola" else "Pilih Sesi"
+            setTextColor(Color.parseColor(if (manageProfilesMode) "#FF93C5FD" else "#FF7E8DA3"))
+            textSize = 11.5f
+        }
+        topBar.addView(modeHint)
+
+        rootCol.addView(topBar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        // Spacer atas fleksibel
+        rootCol.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        // Judul & subjudul ringkas
+        val headerBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, 0, 0, dp(18))
+            alpha = 0f
+            translationY = dp(8).toFloat()
+        }
         val title = TextView(this).apply {
             text = if (manageProfilesMode) "Kelola Profil" else "Siapa yang bermain?"
             setTextColor(Color.WHITE)
@@ -872,34 +906,39 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
-        rootCol.addView(title)
+        headerBlock.addView(title)
 
         val subtitle = TextView(this).apply {
             text = if (manageProfilesMode) {
-                "Ketuk profil untuk ubah nama, ganti foto (PFP), atau hapus."
+                "Ketuk profil untuk ubah nama, ganti foto, atau hapus"
             } else {
-                "Setiap profil punya ruang cookie, cache & identitas client terpisah."
+                "Pilih akun untuk masuk ke sesi xCloud terisolasi"
             }
-            setTextColor(Color.parseColor("#FF8B95A5"))
+            setTextColor(Color.parseColor("#FF94A3B8"))
             textSize = 12f
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(22))
+            setPadding(0, dp(4), 0, 0)
         }
-        rootCol.addView(subtitle)
+        headerBlock.addView(subtitle)
+        rootCol.addView(headerBlock)
 
+        // Baris kartu profil (anti-potong: START saat overflow, CENTER saat muat penuh!)
         val hScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            isFillViewport = true
+            isFillViewport = !overflowsScreen
+            clipToPadding = false
+            setPadding(dp(horizontalPaddingDp), dp(6), dp(horizontalPaddingDp), dp(6))
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            alpha = 0f
+            translationY = dp(10).toFloat()
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = if (overflowsScreen) (Gravity.START or Gravity.CENTER_VERTICAL) else Gravity.CENTER
         }
 
-        val arr = getProfilesArray()
-        val tileSize = 104
-
-        for (i in 0 until arr.length()) {
+        val radiusDp = 16
+        for (i in 0 until profileCount) {
             val o = arr.optJSONObject(i) ?: continue
             val pid = o.optString("id")
             val pname = o.optString("name", "Profil")
@@ -910,7 +949,12 @@ class MainActivity : AppCompatActivity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(8), dp(4), dp(8), dp(4))
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = GradientDrawable().apply {
+                    setColor(if (isCurrent) Color.parseColor("#18FFFFFF") else Color.parseColor("#0AFFFFFF"))
+                    cornerRadius = dp(radiusDp + 4).toFloat()
+                    setStroke(dp(1), Color.parseColor(if (isCurrent) "#44E2E8F0" else "#16FFFFFF"))
+                }
             }
 
             val avatarBox = buildProfileAvatarView(pname, pcolor, avatarPath, tileSize, isCurrent)
@@ -918,11 +962,11 @@ class MainActivity : AppCompatActivity() {
                 val editScrim = TextView(this).apply {
                     text = "EDIT"
                     setTextColor(Color.WHITE)
-                    textSize = 11.5f
+                    textSize = 11f
                     typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
                     background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#99000000"))
+                        setColor(Color.parseColor("#A6050810"))
                         cornerRadius = dp(18).toFloat()
                     }
                 }
@@ -938,23 +982,26 @@ class MainActivity : AppCompatActivity() {
 
             val nameTv = TextView(this).apply {
                 text = pname
-                setTextColor(if (isCurrent) Color.WHITE else Color.parseColor("#FFC7CFD9"))
-                textSize = 13.5f
+                setTextColor(if (isCurrent) Color.WHITE else Color.parseColor("#FFD2DBE8"))
+                textSize = 12.5f
                 typeface = if (isCurrent) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(0, dp(8), 0, 0)
             }
-            card.addView(nameTv, LinearLayout.LayoutParams(dp(tileSize + 10), LinearLayout.LayoutParams.WRAP_CONTENT))
+            card.addView(nameTv, LinearLayout.LayoutParams(dp(tileSize), LinearLayout.LayoutParams.WRAP_CONTENT))
 
-            val metaTv = TextView(this).apply {
-                text = if (isCurrent) "• Aktif" else "Client terpisah"
-                setTextColor(Color.parseColor(if (isCurrent) "#FF4ADE80" else "#FF64748B"))
+            // Baris status selalu tinggi tetap agar semua kartu sejajar sempurna
+            val statusTv = TextView(this).apply {
+                text = if (isCurrent) "• Aktif" else " "
+                setTextColor(Color.parseColor("#FF60A5FA"))
                 textSize = 10f
                 gravity = Gravity.CENTER
+                maxLines = 1
+                setPadding(0, dp(1), 0, 0)
             }
-            card.addView(metaTv)
+            card.addView(statusTv, LinearLayout.LayoutParams(dp(tileSize), LinearLayout.LayoutParams.WRAP_CONTENT))
 
             card.setOnClickListener {
                 if (manageProfilesMode) {
@@ -969,65 +1016,87 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            row.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = dp(8)
-                rightMargin = dp(8)
+            row.addView(card, LinearLayout.LayoutParams(dp(cardWidthDp), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                if (i > 0) leftMargin = dp(tileGapDp)
             })
         }
 
-        // Kartu "+ Tambah Profil"
+        // Kartu "+ Tambah" dengan tinggi & baseline identik dengan kartu profil
         val addCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0AFFFFFF"))
+                cornerRadius = dp(radiusDp + 4).toFloat()
+                setStroke(dp(1), Color.parseColor("#24FFFFFF"))
+            }
         }
         val plusBox = TextView(this).apply {
             text = "+"
-            setTextColor(Color.parseColor("#FF9CA3AF"))
-            textSize = 42f
+            setTextColor(Color.parseColor("#FFC7D2E3"))
+            textSize = (tileSize * 0.38f).coerceIn(28f, 40f)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FF141821"))
+                setColor(Color.parseColor("#12FFFFFF"))
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
             }
         }
         addCard.addView(plusBox, LinearLayout.LayoutParams(dp(tileSize), dp(tileSize)))
+
         val addLabel = TextView(this).apply {
             text = "Tambah"
-            setTextColor(Color.parseColor("#FF9CA3AF"))
-            textSize = 13.5f
+            setTextColor(Color.parseColor("#FFB5C3D6"))
+            textSize = 12.5f
             gravity = Gravity.CENTER
+            maxLines = 1
             setPadding(0, dp(8), 0, 0)
         }
-        addCard.addView(addLabel)
+        addCard.addView(addLabel, LinearLayout.LayoutParams(dp(tileSize), LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val addSpacer = TextView(this).apply {
+            text = " "
+            textSize = 10f
+            setPadding(0, dp(1), 0, 0)
+        }
+        addCard.addView(addSpacer, LinearLayout.LayoutParams(dp(tileSize), LinearLayout.LayoutParams.WRAP_CONTENT))
         addCard.setOnClickListener { showCreateProfileDialog() }
 
-        row.addView(addCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = dp(8)
-            rightMargin = dp(8)
+        row.addView(addCard, LinearLayout.LayoutParams(dp(cardWidthDp), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            if (profileCount > 0) leftMargin = dp(tileGapDp)
         })
 
         hScroll.addView(row)
-        rootCol.addView(hScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        rootCol.addView(hScroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
 
-        // Baris tombol aksi bawah (Kelola Profil / Selesai / Kembali)
+        // Spacer bawah fleksibel
+        rootCol.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        // Baris tombol aksi bawah + catatan kecil cookie/cache
+        val footerCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            alpha = 0f
+        }
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(22), 0, 0)
         }
 
         val btnManage = TextView(this).apply {
             text = if (manageProfilesMode) "Selesai" else "Kelola Profil"
-            setTextColor(if (manageProfilesMode) Color.parseColor("#FF0B0D12") else Color.parseColor("#FFD1D5DB"))
+            setTextColor(if (manageProfilesMode) Color.parseColor("#FF0B0F17") else Color.parseColor("#FFE2E8F0"))
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(20), dp(9), dp(20), dp(9))
             background = GradientDrawable().apply {
-                setColor(if (manageProfilesMode) Color.WHITE else Color.TRANSPARENT)
+                setColor(if (manageProfilesMode) Color.parseColor("#FFF1F5F9") else Color.parseColor("#14FFFFFF"))
                 cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.parseColor(if (manageProfilesMode) "#FFFFFFFF" else "#55FFFFFF"))
+                setStroke(dp(1), Color.parseColor(if (manageProfilesMode) "#FFF1F5F9" else "#38FFFFFF"))
             }
             setOnClickListener {
                 manageProfilesMode = !manageProfilesMode
@@ -1039,25 +1108,40 @@ class MainActivity : AppCompatActivity() {
         if (allowClose) {
             val btnClose = TextView(this).apply {
                 text = "Kembali"
-                setTextColor(Color.parseColor("#FF9CA3AF"))
+                setTextColor(Color.parseColor("#FFB5C3D6"))
                 textSize = 12.5f
                 setPadding(dp(18), dp(9), dp(18), dp(9))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#FF181C26"))
+                    setColor(Color.parseColor("#10FFFFFF"))
                     cornerRadius = dp(20).toFloat()
-                    setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+                    setStroke(dp(1), Color.parseColor("#24FFFFFF"))
                 }
                 setOnClickListener {
                     manageProfilesMode = false
                     profileGateOverlay.visibility = View.GONE
                 }
             }
-            btnRow.addView(btnClose, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = dp(12)
-            })
+            btnRow.addView(btnClose, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(10) })
         }
+        footerCol.addView(btnRow)
 
-        rootCol.addView(btnRow)
+        val privacyNote = TextView(this).apply {
+            text = "Setiap profil memiliki cookie, cache & identitas client terpisah"
+            setTextColor(Color.parseColor("#FF64748B"))
+            textSize = 10.5f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, 0)
+        }
+        footerCol.addView(privacyNote)
+
+        rootCol.addView(footerCol, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
         profileGateOverlay.addView(
             rootCol,
             FrameLayout.LayoutParams(
@@ -1065,6 +1149,12 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+
+        // Transisi masuk ringan (compositor-only, <= 240ms)
+        val decel = DecelerateInterpolator()
+        headerBlock.animate().alpha(1f).translationY(0f).setDuration(200L).setInterpolator(decel).start()
+        hScroll.animate().alpha(1f).translationY(0f).setStartDelay(50L).setDuration(240L).setInterpolator(decel).start()
+        footerCol.animate().alpha(1f).setStartDelay(100L).setDuration(220L).setInterpolator(decel).start()
     }
 
     private fun showCreateProfileDialog() {
@@ -1667,7 +1757,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "7.5.0"
+        @JavascriptInterface fun getAppVersion(): String = "7.5.1"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -1698,7 +1788,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.1")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -1708,7 +1798,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.0")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.1")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {
