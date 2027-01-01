@@ -4357,6 +4357,91 @@ class FluidAuroraView(context: Context) : View(context) {
         }
     }
 
+    private fun drawCuteTheme(canvas: Canvas, w: Float, h: Float) {
+        bgPaint.shader = LinearGradient(
+            0f, 0f, w, h,
+            intArrayOf(Color.parseColor("#2E1047"), Color.parseColor("#541D4F"), Color.parseColor("#231942")),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        blobPaint.shader = RadialGradient(
+            w * 0.25f, h * 0.30f, h * 0.52f,
+            intArrayOf(Color.parseColor("#44F9A8D4"), Color.TRANSPARENT),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(w * 0.25f, h * 0.30f, h * 0.52f, blobPaint)
+        blobPaint.shader = RadialGradient(
+            w * 0.78f, h * 0.68f, h * 0.56f,
+            intArrayOf(Color.parseColor("#44C4B5FD"), Color.TRANSPARENT),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(w * 0.78f, h * 0.68f, h * 0.56f, blobPaint)
+
+        val d = resources.displayMetrics.density
+        for (i in 0 until 14) {
+            val baseX = ((i * 0.29f + 0.08f) % 1f) * w + sin(phase * 1.1f + i) * 18f * d
+            val rise = ((phase * (0.08f + (i % 3) * 0.03f)) + i * 0.19f) % 1f
+            val y = h * (1.08f - rise * 1.18f)
+            val r = (5.5f + (i % 3) * 2.2f) * d
+            val a = (sin(rise * 3.14159f) * 175f).toInt().coerceIn(0, 195)
+            themePaint.color = if (i % 2 == 0) Color.argb(a, 244, 114, 182) else Color.argb(a, 252, 231, 243)
+            canvas.drawCircle(baseX - r * 0.45f, y - r * 0.25f, r * 0.52f, themePaint)
+            canvas.drawCircle(baseX + r * 0.45f, y - r * 0.25f, r * 0.52f, themePaint)
+            ribbonPath.reset()
+            ribbonPath.moveTo(baseX - r * 0.92f, y)
+            ribbonPath.lineTo(baseX, y + r * 1.05f)
+            ribbonPath.lineTo(baseX + r * 0.92f, y)
+            ribbonPath.close()
+            canvas.drawPath(ribbonPath, themePaint)
+        }
+        for (i in 0 until 10) {
+            val bx = ((i * 0.41f + 0.15f) % 1f) * w
+            val by = ((phase * (0.05f + (i % 2) * 0.02f) + i * 0.23f) % 1f) * h
+            themePaint.color = Color.argb(45, 255, 255, 255)
+            canvas.drawCircle(bx, by, (10f + (i % 4) * 5f) * d, themePaint)
+        }
+    }
+
+    private fun drawSakuraTheme(canvas: Canvas, w: Float, h: Float) {
+        bgPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(Color.parseColor("#1D0E26"), Color.parseColor("#3B1836"), Color.parseColor("#1A1024")),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        val mx = w * 0.80f; val my = h * 0.24f
+        val mr = kotlin.math.min(w, h) * 0.14f
+        blobPaint.shader = RadialGradient(
+            mx, my, mr * 2.6f,
+            intArrayOf(Color.parseColor("#44FCE7F3"), Color.parseColor("#22F472B6"), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(mx, my, mr * 2.6f, blobPaint)
+        themePaint.color = Color.parseColor("#CCFDF2F8")
+        canvas.drawCircle(mx, my, mr * 0.65f, themePaint)
+
+        val d = resources.displayMetrics.density
+        for (i in 0 until 28) {
+            val fall = ((phase * (0.11f + (i % 4) * 0.03f)) + (i * 0.17f)) % 1f
+            val driftX = ((i * 0.37f) + fall * 0.26f + sin(phase * 1.4f + i) * 0.04f) % 1.15f - 0.08f
+            val px = driftX * w
+            val py = (fall * 1.16f - 0.08f) * h
+            val rx = (5.5f + (i % 3) * 2.4f) * d
+            val ry = rx * 0.52f
+            val a = (sin(fall * 3.14159f) * 205f).toInt().coerceIn(0, 220)
+            canvas.save()
+            canvas.translate(px, py)
+            canvas.rotate((phase * 48f + i * 33f) % 360f)
+            themePaint.color = if (i % 3 == 0) Color.argb(a, 249, 168, 212) else if (i % 3 == 1) Color.argb(a, 251, 207, 232) else Color.argb(a, 253, 242, 248)
+            canvas.drawOval(-rx, -ry, rx, ry, themePaint)
+            canvas.restore()
+        }
+    }
+
     private fun drawFluidRibbon(
         canvas: Canvas,
         w: Float,
