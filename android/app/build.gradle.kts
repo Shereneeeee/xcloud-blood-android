@@ -11,8 +11,8 @@ android {
         applicationId = "com.xcloudsuite.blood"
         minSdk = 26
         targetSdk = 34
-        versionCode = 84
-        versionName = "8.0.0-alpha3"
+        versionCode = 86
+        versionName = "8.0.0-beta2"
     }
 
     buildTypes {
@@ -32,4 +32,5 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
 }

@@ -33,6 +33,7 @@ interface NativeShellCallbacks {
     fun onSelectRegion(regionName: String, ipValue: String)
     fun onSelectUaMode(mode: String)
     fun onOpenFullWebView()
+    fun onOpenDebugLogs()
     fun buildAvatarView(name: String, colorHex: String, avatarPath: String, sizeDp: Int, isCurrent: Boolean): FrameLayout
     fun getProfileMeta(): Triple<String, String, String> // name, colorHex, avatarPath
     fun getProfileBuild(): String
@@ -667,7 +668,8 @@ class NativeShellStage(
                 Triple("Cookie Login / Editor", "#2422C55E") { callbacks.onOpenCookieEditor() },
                 Triple("Login via WebView", "#243B82F6") { callbacks.onOpenWebLogin() },
                 Triple("Refresh Katalog", "#20FFFFFF") { callbacks.onRefreshCatalog() },
-                Triple("Buka WebView Penuh", "#20FFFFFF") { callbacks.onOpenFullWebView() }
+                Triple("Buka WebView Penuh", "#20FFFFFF") { callbacks.onOpenFullWebView() },
+                Triple("Log Debug", "#24F59E0B") { callbacks.onOpenDebugLogs() }
             )
             for ((i, item) in tools.withIndex()) {
                 val (label, bgHex, action) = item

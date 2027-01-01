@@ -57,6 +57,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 import org.json.JSONObject
+import org.webrtc.SurfaceViewRenderer
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -78,6 +79,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var authManager: XboxAuthManager
     private lateinit var catalogClient: XboxCatalogClient
     private lateinit var nativeShell: NativeShellStage
+    private lateinit var nativeStreamOverlay: FrameLayout
+    private lateinit var nativeStreamSurfaceContainer: FrameLayout
+    private lateinit var nativeStreamStatusTv: TextView
+    private lateinit var nativeStreamMetaTv: TextView
+    private lateinit var nativeStreamHud: LinearLayout
+    private lateinit var nativeStreamFallbackBtn: TextView
+    private var activeStreamClient: XboxStreamClient? = null
+    private var activeStreamGame: XCloudGameItem? = null
     private lateinit var homePillBtn: TextView
     private var inOAuthLoginMode = false
     private lateinit var activeProfileId: String
@@ -173,7 +182,9 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         // Isolasi data Chromium penuh per profil (harus dipanggil SEBELUM WebView pertama kali dibuat!)
+        AppLogger.init(this)
         loadActiveProfileMeta()
+        AppLogger.i("Profile", "Aktif: $activeProfileName ($activeProfileId) build=$activeClientBuild")
         authManager = XboxAuthManager(this, activeProfileId)
         catalogClient = XboxCatalogClient(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -228,7 +239,7 @@ class MainActivity : AppCompatActivity() {
         webView.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                 if (consoleMessage != null) {
-                    Log.d("XCSWebView", "${consoleMessage.messageLevel()}: ${consoleMessage.message()} (${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})")
+                    AppLogger.d("XCSWebView", "${consoleMessage.messageLevel()}: ${consoleMessage.message()} (${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})")
                 }
                 return super.onConsoleMessage(consoleMessage)
             }
@@ -421,10 +432,145 @@ class MainActivity : AppCompatActivity() {
             override fun getSavedUaMode(): String = this@MainActivity.getSavedUaMode()
             override fun getAuthState(): XboxAuthState = authManager.loadState()
             override fun getRecentGameIds(): List<String> = emptyList()
-            override fun getAppVersion(): String = "8.0.0-alpha3"
+            override fun onOpenDebugLogs() {
+                AppLogger.showLogViewerDialog(this@MainActivity)
+            }
+            override fun getAppVersion(): String = "8.0.0-beta2"
         })
         root.addView(
             nativeShell.rootView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        // Overlay Native WebRTC Stream Engine (Tahap 2 — SurfaceViewRenderer + Telemetry HUD)
+        nativeStreamOverlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+        }
+        nativeStreamSurfaceContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+        }
+        nativeStreamOverlay.addView(
+            nativeStreamSurfaceContainer,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        val hudTopBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor("#B80A0F14"))
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
+        }
+        nativeStreamHud = hudTopBar
+
+        val statusCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        nativeStreamStatusTv = TextView(this).apply {
+            text = "SESSION • Menyiapkan stream..."
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setSingleLine(true)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        nativeStreamMetaTv = TextView(this).apply {
+            text = "GSSV v5 • WebRTC Native (XStreaming pipeline)"
+            setTextColor(Color.parseColor("#B3FFFFFF"))
+            textSize = 11f
+            setSingleLine(true)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        statusCol.addView(nativeStreamStatusTv)
+        statusCol.addView(nativeStreamMetaTv)
+        hudTopBar.addView(statusCol)
+
+        nativeStreamFallbackBtn = TextView(this).apply {
+            text = "Fallback WebView"
+            setTextColor(Color.WHITE)
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#332563EB"))
+                setStroke(dp(1), Color.parseColor("#663B82F6"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(8) }
+            setOnClickListener { fallbackToWebViewStream() }
+        }
+        val streamLogBtn = TextView(this).apply {
+            text = "Log"
+            setTextColor(Color.WHITE)
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#33F59E0B"))
+                setStroke(dp(1), Color.parseColor("#66FBBF24"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(8) }
+            setOnClickListener { AppLogger.showLogViewerDialog(this@MainActivity) }
+        }
+        hudTopBar.addView(streamLogBtn)
+        hudTopBar.addView(nativeStreamFallbackBtn)
+
+        val exitStreamBtn = TextView(this).apply {
+            text = "‹ Keluar Stream"
+            setTextColor(Color.WHITE)
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#44EF4444"))
+                setStroke(dp(1), Color.parseColor("#66F87171"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(8) }
+            setOnClickListener { exitNativeStream(returnToHome = true) }
+        }
+        hudTopBar.addView(exitStreamBtn)
+
+        nativeStreamOverlay.addView(
+            hudTopBar,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                topMargin = dp(14)
+                leftMargin = dp(18)
+                rightMargin = dp(18)
+            }
+        )
+
+        root.addView(
+            nativeStreamOverlay,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -514,6 +660,7 @@ class MainActivity : AppCompatActivity() {
         thread {
             val st = authManager.exchangeOAuthTokenForGssv(accessToken, ip)
             runOnUiThread {
+                AppLogger.i("XboxAuthManager", "OAuth exchange done: signedIn=${st.signedIn} offering=${st.offeringId} region=${st.activeRegion} status=${st.statusText}")
                 if (st.signedIn) {
                     Toast.makeText(this, "Login Native berhasil: ${st.gamertag} (${st.offeringId})", Toast.LENGTH_LONG).show()
                 } else {
@@ -527,9 +674,87 @@ class MainActivity : AppCompatActivity() {
     private fun launchGameInStreamStage(game: XCloudGameItem) {
         inOAuthLoginMode = false
         nativeShell.hide()
-        homePillBtn.visibility = View.VISIBLE
         hasLoadedXbox = true
+        activeStreamGame = game
 
+        val st = authManager.loadState()
+        if (!st.signedIn || st.gsToken.isBlank()) {
+            Toast.makeText(this, "Token native belum aktif — membuka via WebView...", Toast.LENGTH_SHORT).show()
+            fallbackToWebViewStream()
+            return
+        }
+
+        // Jalankan Native WebRTC Engine (XStreaming pipeline)
+        exitNativeStream(returnToHome = false)
+        activeStreamGame = game
+        homePillBtn.visibility = View.GONE
+        cookieBtn.visibility = View.GONE
+        fluidBgView.stop()
+        fluidBgView.visibility = View.GONE
+
+        val renderer = SurfaceViewRenderer(this)
+        nativeStreamSurfaceContainer.removeAllViews()
+        nativeStreamSurfaceContainer.addView(
+            renderer,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        nativeStreamStatusTv.text = "SESSION • ${game.title}"
+        nativeStreamMetaTv.text = "Offering: ${st.offeringId} • Region: ${st.activeRegion.ifBlank { "AUTO" }} • ID: ${game.id}"
+        nativeStreamHud.alpha = 1f
+        nativeStreamOverlay.visibility = View.VISIBLE
+
+        val ip = getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).getString(keyRegionIp, "").orEmpty()
+        val client = XboxStreamClient(this, st, renderer, object : StreamStateListener {
+            override fun onStageChanged(stage: String, detail: String) {
+                AppLogger.i("XboxStreamClient", "[$stage] ${game.title}: $detail")
+                nativeStreamStatusTv.text = "$stage • ${game.title}"
+                nativeStreamMetaTv.text = detail
+            }
+
+            override fun onStreamConnected() {
+                AppLogger.i("XboxStreamClient", "[PLAYING] ${game.title} terhubung")
+                nativeStreamStatusTv.text = "PLAYING • ${game.title}"
+                nativeStreamMetaTv.text = "WebRTC terhubung • Input gamepad & Touch Control native menyusul di Tahap 3"
+                Toast.makeText(this@MainActivity, "Stream native terhubung!", Toast.LENGTH_SHORT).show()
+            }
+
+            override fun onStreamFailed(reason: String) {
+                AppLogger.e("XboxStreamClient", "[GAGAL] ${game.title}: $reason")
+                nativeStreamStatusTv.text = "GAGAL • ${game.title}"
+                nativeStreamMetaTv.text = "$reason (ketuk Fallback WebView jika perlu)"
+                Toast.makeText(this@MainActivity, "Stream native gagal: $reason", Toast.LENGTH_LONG).show()
+            }
+        })
+        activeStreamClient = client
+        client.start(game.id, ip)
+    }
+
+    private fun exitNativeStream(returnToHome: Boolean) {
+        try {
+            activeStreamClient?.stop()
+        } catch (_: Exception) {}
+        activeStreamClient = null
+        try {
+            nativeStreamSurfaceContainer.removeAllViews()
+        } catch (_: Exception) {}
+        nativeStreamOverlay.visibility = View.GONE
+        if (returnToHome) {
+            showNativeHomeShell(withBurst = false)
+        }
+    }
+
+    private fun fallbackToWebViewStream() {
+        val game = activeStreamGame
+        exitNativeStream(returnToHome = false)
+        if (game == null) {
+            showNativeHomeShell(withBurst = false)
+            return
+        }
+        homePillBtn.visibility = View.VISIBLE
+        cookieBtn.visibility = View.GONE
         val accent = try { Color.parseColor(game.accentHex) } catch (_: Exception) { Color.parseColor("#3B82F6") }
         fluidBgView.alpha = 1f
         fluidBgView.visibility = View.VISIBLE
@@ -540,9 +765,8 @@ class MainActivity : AppCompatActivity() {
         val headers = mutableMapOf<String, String>()
         if (ip.isNotBlank()) headers["X-Forwarded-For"] = ip
         if (headers.isNotEmpty()) webView.loadUrl(game.launchUrl, headers) else webView.loadUrl(game.launchUrl)
+        Toast.makeText(this, "Fallback WebView: ${game.title}", Toast.LENGTH_SHORT).show()
 
-        Toast.makeText(this, "Meluncurkan ${game.title}...", Toast.LENGTH_SHORT).show()
-        // Sembunyikan fluid veil setelah WebView mulai memuat stream (Tahap 2 akan diganti SurfaceViewRenderer WebRTC native)
         profileIntroOverlay.postDelayed({
             fluidBgView.animate().alpha(0f).setDuration(420L).withEndAction {
                 fluidBgView.stop()
@@ -2512,6 +2736,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        try { activeStreamClient?.stop() } catch (_: Exception) {}
+        activeStreamClient = null
         try { fluidBgView.stop() } catch (_: Exception) {}
         try { profileIntroOverlay.handler?.removeCallbacksAndMessages(null) } catch (_: Exception) {}
         try { webView.destroy() } catch (_: Exception) {}
@@ -2519,6 +2745,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
+        if (nativeStreamOverlay.visibility == View.VISIBLE) {
+            exitNativeStream(returnToHome = true)
+            return
+        }
         if (profileGateOverlay.visibility == View.VISIBLE && hasLoadedXbox) {
             manageProfilesMode = false
             profileGateOverlay.visibility = View.GONE
@@ -2528,7 +2758,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-alpha3"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta2"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -2559,7 +2789,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-alpha3")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta2")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -2569,7 +2799,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-alpha3")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta2")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {

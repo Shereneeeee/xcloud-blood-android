@@ -156,7 +156,7 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                     uhs = xui.optString("uhs", "")
                 }
             } catch (e: Exception) {
-                Log.w(tag, "DisplayClaims live fetch skipped: ${e.message}")
+                AppLogger.w(tag, "DisplayClaims live fetch skipped: ${e.message}")
             }
 
             // Step 3: XBL -> XSTS for GSSV (http://gssv.xboxlive.com/)
@@ -269,7 +269,7 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                     } catch (e: Exception) {
                         val m = e.message ?: "error"
                         lastErr = "$offering: $m"
-                        Log.w(tag, "GSSV $offering (ip=$ipTry) failed: $m")
+                        AppLogger.w(tag, "GSSV $offering (ip=$ipTry) failed: $m")
                     }
                 }
             }

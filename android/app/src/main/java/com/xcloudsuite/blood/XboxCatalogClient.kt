@@ -279,7 +279,7 @@ class XboxCatalogClient(private val context: Context) {
                 fallback
             }
         } catch (e: Exception) {
-            Log.w(tag, "Live catalog fetch fallback: ${e.message}")
+            AppLogger.w(tag, "Live catalog fetch fallback: ${e.message}")
             loadCachedCatalog()
         }
     }
