@@ -436,7 +436,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta8"
+            override fun getAppVersion(): String = "8.0.0-beta9"
         })
         root.addView(
             nativeShell.rootView,
@@ -2776,7 +2776,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta8"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta9"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -2807,7 +2807,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta8")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta9")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -2817,7 +2817,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta8")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta9")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {

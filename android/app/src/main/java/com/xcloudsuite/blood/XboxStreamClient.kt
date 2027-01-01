@@ -316,6 +316,7 @@ class XboxStreamClient(
                     body = startBody,
                     extraHeaders = mapOf("X-MS-Device-Info" to buildDeviceInfoHeader())
                 )
+                AppLogger.i(tag, "sessions/cloud/play resp: ${startRes.toString().take(200)}")
                 sessionPath = startRes.optString("sessionPath").trimStart('/')
                 if (sessionPath.isBlank()) {
                     val sid = startRes.optString("sessionId")
@@ -1132,7 +1133,7 @@ class XboxStreamClient(
                 val text = if (stream != null) {
                     BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
                 } else ""
-                if (code == 202 || code == 204 || text.isBlank()) return JSONObject()
+                if (code == 204 || text.isBlank()) return JSONObject()
                 if (code in listOf(429, 502, 503) && attempt < maxAttempts) {
                     AppLogger.w(tag, "Transient HTTP $code on $method $urlStr — retry $attempt/$maxAttempts")
                     Thread.sleep(600L * attempt)
