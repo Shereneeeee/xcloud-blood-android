@@ -94,6 +94,8 @@ class MainActivity : AppCompatActivity() {
     private var activeStreamGame: XCloudGameItem? = null
     private var activeLaunchFluidOverlay: GameLaunchFluidOverlay? = null
     private var activeTouchController: NativeTouchControllerView? = null
+    private var activeInStreamPanel: InStreamControlPanel? = null
+    private var latestStreamStats: StreamStats = StreamStats()
     private var fallbackVeilRunnable: Runnable? = null
     private lateinit var homePillBtn: TextView
     private var inOAuthLoginMode = false
@@ -487,7 +489,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta20"
+            override fun getAppVersion(): String = "8.0.0-beta21"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
@@ -736,12 +738,12 @@ class MainActivity : AppCompatActivity() {
         inOAuthTransferMode = false
         pendingPrimaryOAuthToken = null
         webView.removeCallbacks(transferTokenTimeoutRunnable)
-        nativeShell.hide()
         hasLoadedXbox = true
         activeStreamGame = game
 
         val st = authManager.loadState()
         if (!st.signedIn || (st.gsToken.isBlank() && st.f2pGsToken.isBlank())) {
+            nativeShell.hide()
             Toast.makeText(this, "Token native belum aktif — membuka via WebView...", Toast.LENGTH_SHORT).show()
             fallbackToWebViewStream()
             return
@@ -752,69 +754,90 @@ class MainActivity : AppCompatActivity() {
         activeStreamGame = game
         homePillBtn.visibility = View.GONE
         cookieBtn.visibility = View.GONE
-        fluidBgView.stop()
-        fluidBgView.visibility = View.GONE
 
         var cfg = StreamSettings.load(this, profilePrefsName())
+        val accentClr = try { Color.parseColor(game.accentHex) } catch (_: Exception) { Color.parseColor("#3B82F6") }
+
+        // Smooth fade-out Home widgets sambil mempertahankan partikel FluidAuroraView agar berkumpul ke tengah!
+        fluidBgView.visibility = View.VISIBLE
+        fluidBgView.alpha = 1f
+        fluidBgView.start()
+        fluidBgView.setParticleConverge(true, accentClr)
+        nativeShell.rootView.animate()
+            .alpha(0f)
+            .scaleX(0.95f)
+            .scaleY(0.95f)
+            .setDuration(360L)
+            .withEndAction {
+                nativeShell.hide()
+                nativeShell.rootView.alpha = 1f
+                nativeShell.rootView.scaleX = 1f
+                nativeShell.rootView.scaleY = 1f
+            }
+            .start()
 
         val renderer = SurfaceViewRenderer(this).apply {
             setEnableHardwareScaler(false)
-            setScalingType(
-                when (cfg.aspectMode) {
-                    "fill" -> RendererCommon.ScalingType.SCALE_ASPECT_FILL
-                    "stretch" -> RendererCommon.ScalingType.SCALE_ASPECT_BALANCED
-                    else -> RendererCommon.ScalingType.SCALE_ASPECT_FIT
-                }
-            )
-            setOnClickListener {
-                val show = nativeStreamHud.visibility != View.VISIBLE
-                nativeStreamHud.visibility = if (show) View.VISIBLE else View.GONE
-            }
+            alpha = 0f
+            setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
         }
 
+        var lastVideoW = 1920
+        var lastVideoH = 1080
         fun applyAspectToRenderer(mode: String) {
-            val lp = when (mode) {
-                "fill", "stretch" -> FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    Gravity.CENTER
-                )
-                else -> FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER
-                )
-            }
-            renderer.layoutParams = lp
-            renderer.setScalingType(
-                when (mode) {
-                    "fill" -> RendererCommon.ScalingType.SCALE_ASPECT_FILL
-                    "stretch" -> RendererCommon.ScalingType.SCALE_ASPECT_BALANCED
-                    else -> RendererCommon.ScalingType.SCALE_ASPECT_FIT
-                }
+            val cw = nativeStreamSurfaceContainer.width.toFloat()
+            val ch = nativeStreamSurfaceContainer.height.toFloat()
+            renderer.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
             )
+            when (mode) {
+                "fill" -> {
+                    renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                    renderer.scaleX = 1f
+                    renderer.scaleY = 1f
+                }
+                "stretch" -> {
+                    renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                    if (cw > 0f && ch > 0f && lastVideoW > 0 && lastVideoH > 0) {
+                        val screenAspect = cw / ch
+                        val videoAspect = lastVideoW.toFloat() / lastVideoH.toFloat()
+                        if (screenAspect > videoAspect) {
+                            renderer.scaleX = screenAspect / videoAspect
+                            renderer.scaleY = 1f
+                        } else {
+                            renderer.scaleX = 1f
+                            renderer.scaleY = videoAspect / screenAspect
+                        }
+                    } else {
+                        renderer.scaleX = 1f
+                        renderer.scaleY = 1f
+                    }
+                }
+                else -> {
+                    renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                    renderer.scaleX = 1f
+                    renderer.scaleY = 1f
+                }
+            }
             renderer.requestLayout()
         }
 
-        nativeStreamSurfaceContainer.setBackgroundColor(Color.BLACK)
+        // Transparan saat loading agar FluidAuroraView & partikel berkumpul terlihat mulus
+        nativeStreamOverlay.setBackgroundColor(Color.TRANSPARENT)
+        nativeStreamSurfaceContainer.setBackgroundColor(Color.TRANSPARENT)
         nativeStreamSurfaceContainer.removeAllViews()
         nativeStreamSurfaceContainer.addView(
             renderer,
-            when (cfg.aspectMode) {
-                "fill", "stretch" -> FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    Gravity.CENTER
-                )
-                else -> FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER
-                )
-            }
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
+            )
         )
+        renderer.post { applyAspectToRenderer(cfg.aspectMode) }
 
-        // Subtle Color / Clarity veil (aman untuk SurfaceView hardware)
         val colorVeil = View(this).apply {
             isClickable = false
             isFocusable = false
@@ -845,10 +868,9 @@ class MainActivity : AppCompatActivity() {
                 cornerRadius = dp(10).toFloat()
                 setStroke(1, Color.argb(80, 120, 180, 255))
             }
-            visibility = if (cfg.showStatsHud) View.VISIBLE else View.GONE
+            visibility = View.GONE
         }
 
-        // Native Launch Fluid Overlay (partikel titik mengumpul jadi ring loading!)
         val launchOverlay = GameLaunchFluidOverlay(
             this,
             onCancel = { exitNativeStream(returnToHome = true) },
@@ -856,6 +878,9 @@ class MainActivity : AppCompatActivity() {
             onOpenLogs = { AppLogger.showLogViewerDialog(this@MainActivity) }
         )
         activeLaunchFluidOverlay = launchOverlay
+
+        var touchCtrlRef: NativeTouchControllerView? = null
+        var panelRef: InStreamControlPanel? = null
 
         val isF2p = game.category.equals("Gratis", ignoreCase = true) || game.badge.contains("FREE", ignoreCase = true)
         val client = XboxStreamClient(
@@ -873,45 +898,68 @@ class MainActivity : AppCompatActivity() {
                 override fun onStreamConnected() {
                     AppLogger.i("XboxStreamClient", "[PLAYING] ${game.title} terhubung (${cfg.spoofDisplayLabel()})")
                     nativeStreamStatusTv.text = "PLAYING • ${game.title}"
-                    nativeStreamMetaTv.text = "${cfg.spoofBadge()}"
+                    nativeStreamMetaTv.text = cfg.spoofBadge()
                     nativeStreamHud.visibility = View.GONE
-                    launchOverlay.completeAndBurstOut()
+
+                    nativeStreamOverlay.setBackgroundColor(Color.BLACK)
+                    nativeStreamSurfaceContainer.setBackgroundColor(Color.BLACK)
+                    renderer.animate().alpha(1f).setDuration(320L).start()
+                    applyAspectToRenderer(cfg.aspectMode)
+
+                    if (cfg.touchEnabled) touchCtrlRef?.visibility = View.VISIBLE
+                    if (cfg.showStatsHud) statsHudTv.visibility = View.VISIBLE
+
+                    // Ledakkan partikel FluidAuroraView keluar & fade out overlay loading
+                    fluidBgView.triggerConvergeBurstOut()
+                    launchOverlay.completeAndFadeOut {
+                        fluidBgView.animate().alpha(0f).setDuration(380L).withEndAction {
+                            fluidBgView.stop()
+                            fluidBgView.visibility = View.GONE
+                            fluidBgView.alpha = 1f
+                        }.start()
+                    }
                 }
 
                 override fun onStreamFailed(reason: String) {
                     AppLogger.e("XboxStreamClient", "[GAGAL] ${game.title}: $reason")
                     nativeStreamStatusTv.text = "GAGAL • ${game.title}"
-                    nativeStreamMetaTv.text = "$reason (ketuk WebView jika perlu)"
+                    nativeStreamMetaTv.text = "$reason"
                     launchOverlay.updateStage("GAGAL", reason)
                     Toast.makeText(this@MainActivity, "Stream gagal: $reason", Toast.LENGTH_LONG).show()
                 }
 
                 override fun onStatsUpdated(stats: StreamStats) {
+                    latestStreamStats = stats
+                    if (stats.width > 0 && stats.height > 0 && (stats.width != lastVideoW || stats.height != lastVideoH)) {
+                        lastVideoW = stats.width
+                        lastVideoH = stats.height
+                        if (cfg.aspectMode == "stretch") applyAspectToRenderer("stretch")
+                    }
                     if (statsHudTv.visibility == View.VISIBLE) {
                         val res = if (stats.width > 0) "${stats.width}x${stats.height}" else "--"
                         val mbps = String.format("%.1f", stats.bitrateMbps)
                         statsHudTv.text = "${stats.fps}fps • $res • ${mbps}Mbps • ${stats.rttMs}ms • loss:${stats.packetLoss} • ${stats.codec} • ${cfg.spoofDisplayLabel()}"
                     }
+                    panelRef?.updateLiveStats(stats)
                 }
             },
             streamSettings = cfg
         )
         activeStreamClient = client
 
-        // Tahap 3: Full multi-touch Xbox Gamepad Overlay
         val touchCtrl = NativeTouchControllerView(this) { mask, lx, ly, rx, ry, lt, rt ->
             client.updateGamepadState(mask, lx, ly, rx, ry, lt, rt)
         }.apply {
             applyConfig(cfg.touchOpacity, cfg.touchScale, cfg.hapticEnabled)
-            visibility = if (cfg.touchEnabled) View.VISIBLE else View.GONE
+            visibility = View.GONE // muncul halus begitu stream terhubung
         }
+        touchCtrlRef = touchCtrl
         activeTouchController = touchCtrl
         nativeStreamSurfaceContainer.addView(
             touchCtrl,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
 
-        // Attach Stats HUD top-left
         nativeStreamSurfaceContainer.addView(
             statsHudTv,
             FrameLayout.LayoutParams(
@@ -921,134 +969,61 @@ class MainActivity : AppCompatActivity() {
             ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) }
         )
 
-        // In-Game Floating Control Drawer (pengganti control center WebView di native!)
-        val drawer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(220, 12, 16, 26))
-                cornerRadius = dp(16).toFloat()
-                setStroke(1, Color.argb(95, 140, 185, 255))
-            }
-        }
-        fun persistCfg() {
-            StreamSettings.save(this@MainActivity, profilePrefsName(), cfg)
-        }
-        fun mkDrawerBtn(label: String, onClick: (TextView) -> Unit): TextView = TextView(this@MainActivity).apply {
-            text = label
-            textSize = 11.5f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(90, 52, 68, 98))
-                cornerRadius = dp(10).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(6) }
-            setOnClickListener { onClick(this) }
-        }
-        drawer.addView(mkDrawerBtn("Touch: ${if (cfg.touchEnabled) "ON" else "OFF"}") { btn ->
-            cfg = cfg.copy(touchEnabled = !cfg.touchEnabled)
-            persistCfg()
-            touchCtrl.visibility = if (cfg.touchEnabled) View.VISIBLE else View.GONE
-            btn.text = "Touch: ${if (cfg.touchEnabled) "ON" else "OFF"}"
-        })
-        drawer.addView(mkDrawerBtn("Opacity: ${cfg.touchOpacity}%") { btn ->
-            val next = if (cfg.touchOpacity >= 100) 40 else (cfg.touchOpacity + 15).coerceAtMost(100)
-            cfg = cfg.copy(touchOpacity = next)
-            persistCfg()
-            touchCtrl.applyConfig(cfg.touchOpacity, cfg.touchScale, cfg.hapticEnabled)
-            btn.text = "Opacity: ${cfg.touchOpacity}%"
-        })
-        drawer.addView(mkDrawerBtn("Scale: ${cfg.touchScale}%") { btn ->
-            val next = if (cfg.touchScale >= 120) 85 else cfg.touchScale + 10
-            cfg = cfg.copy(touchScale = next)
-            persistCfg()
-            touchCtrl.applyConfig(cfg.touchOpacity, cfg.touchScale, cfg.hapticEnabled)
-            btn.text = "Scale: ${cfg.touchScale}%"
-        })
-        drawer.addView(mkDrawerBtn("Stats HUD: ${if (cfg.showStatsHud) "ON" else "OFF"}") { btn ->
-            cfg = cfg.copy(showStatsHud = !cfg.showStatsHud)
-            persistCfg()
-            statsHudTv.visibility = if (cfg.showStatsHud) View.VISIBLE else View.GONE
-            btn.text = "Stats HUD: ${if (cfg.showStatsHud) "ON" else "OFF"}"
-        })
-        drawer.addView(mkDrawerBtn("Rasio: ${cfg.aspectMode.uppercase()}") { btn ->
-            val next = when (cfg.aspectMode) { "fit" -> "fill"; "fill" -> "stretch"; else -> "fit" }
-            cfg = cfg.copy(aspectMode = next)
-            persistCfg()
-            applyAspectToRenderer(next)
-            btn.text = "Rasio: ${next.uppercase()}"
-        })
-        drawer.addView(mkDrawerBtn("Filter: ${cfg.colorPreset.uppercase()}") { btn ->
-            val next = when (cfg.colorPreset) { "normal" -> "clarity"; "clarity" -> "night"; "night" -> "vibrant"; else -> "normal" }
-            cfg = cfg.copy(colorPreset = next)
-            persistCfg()
-            applyColorVeil(next)
-            btn.text = "Filter: ${next.uppercase()}"
-        })
-        drawer.addView(mkDrawerBtn("Audio: ${if (cfg.audioMuted) "MUTE" else "ON"}") { btn ->
-            cfg = cfg.copy(audioMuted = !cfg.audioMuted)
-            persistCfg()
-            client.setMuted(cfg.audioMuted)
-            btn.text = "Audio: ${if (cfg.audioMuted) "MUTE" else "ON"}"
-        })
-        drawer.addView(mkDrawerBtn("Screenshot") {
-            drawer.visibility = View.GONE
-            takeNativeStreamScreenshot(renderer, game.title)
-        })
-        drawer.addView(mkDrawerBtn("Sync Video") {
-            client.requestKeyframe()
-            Toast.makeText(this@MainActivity, "Keyframe diminta", Toast.LENGTH_SHORT).show()
-        })
-        drawer.addView(mkDrawerBtn("Log Debug") {
-            drawer.visibility = View.GONE
-            AppLogger.showLogViewerDialog(this@MainActivity)
-        })
-        drawer.addView(mkDrawerBtn("Fallback WebView") {
-            drawer.visibility = View.GONE
-            fallbackToWebViewStream()
-        })
-        drawer.addView(mkDrawerBtn("Keluar ke Beranda") {
-            drawer.visibility = View.GONE
-            exitNativeStream(returnToHome = true)
-        })
-
-        val menuTogglePill = TextView(this).apply {
-            text = "⚙ PANEL"
-            textSize = 11f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(170, 22, 32, 52))
-                cornerRadius = dp(14).toFloat()
-                setStroke(1, Color.argb(100, 150, 195, 255))
-            }
-            setOnClickListener {
-                drawer.visibility = if (drawer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            }
-        }
-        nativeStreamSurfaceContainer.addView(
-            menuTogglePill,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.END
-            ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) }
-        )
-        nativeStreamSurfaceContainer.addView(
-            drawer,
-            FrameLayout.LayoutParams(dp(186), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
-                setMargins(dp(12), dp(48), dp(12), dp(12))
+        // Big 3-tab In-Stream Control Panel (dibuka oleh tombol Back HP — tanpa tombol panel mengambang!)
+        val panel = InStreamControlPanel(
+            this,
+            gameTitle = game.title,
+            onClose = { panelRef?.closePanel() },
+            onUpdateSettings = { updated ->
+                cfg = updated
+                StreamSettings.save(this@MainActivity, profilePrefsName(), cfg)
+            },
+            onToggleTouch = { enabled ->
+                touchCtrl.visibility = if (enabled) View.VISIBLE else View.GONE
+            },
+            onTouchConfigChanged = { opacity, scale, haptic ->
+                touchCtrl.applyConfig(opacity, scale, haptic)
+            },
+            onAspectChanged = { mode ->
+                applyAspectToRenderer(mode)
+            },
+            onColorPresetChanged = { preset ->
+                applyColorVeil(preset)
+            },
+            onStatsHudToggled = { show ->
+                statsHudTv.visibility = if (show) View.VISIBLE else View.GONE
+            },
+            onMuteToggled = { muted ->
+                client.setMuted(muted)
+            },
+            onQuickButton = { bit ->
+                client.sendQuickButtonPress(bit)
+            },
+            onSyncKeyframe = {
+                client.requestKeyframe()
+                Toast.makeText(this@MainActivity, "Keyframe diminta", Toast.LENGTH_SHORT).show()
+            },
+            onScreenshot = {
+                takeNativeStreamScreenshot(renderer, game.title)
+            },
+            onOpenLogs = {
+                AppLogger.showLogViewerDialog(this@MainActivity)
+            },
+            onFallbackWebView = {
+                fallbackToWebViewStream()
+            },
+            onExitStream = {
+                exitNativeStream(returnToHome = true)
             }
         )
+        panelRef = panel
+        activeInStreamPanel = panel
+        nativeStreamSurfaceContainer.addView(
+            panel,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
 
-        // Attach converging particle loading overlay on top of everything during launch
+        // Overlay teks & ring loading transparan di atas FluidAuroraView
         nativeStreamSurfaceContainer.addView(
             launchOverlay,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -1105,10 +1080,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun exitNativeStream(returnToHome: Boolean) {
+        try { fluidBgView.setParticleConverge(false, Color.parseColor("#3B82F6")) } catch (_: Exception) {}
         try { activeTouchController?.resetAllInputs() } catch (_: Exception) {}
         activeTouchController = null
         try { activeLaunchFluidOverlay?.hideImmediate() } catch (_: Exception) {}
         activeLaunchFluidOverlay = null
+        activeInStreamPanel = null
         try {
             activeStreamClient?.stop()
         } catch (_: Exception) {}
@@ -1116,6 +1093,7 @@ class MainActivity : AppCompatActivity() {
         try {
             nativeStreamSurfaceContainer.removeAllViews()
         } catch (_: Exception) {}
+        nativeStreamOverlay.setBackgroundColor(Color.BLACK)
         nativeStreamOverlay.visibility = View.GONE
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (returnToHome) {
@@ -3138,6 +3116,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onBackPressed() {
         if (nativeStreamOverlay.visibility == View.VISIBLE) {
+            val launch = activeLaunchFluidOverlay
+            if (launch != null && launch.visibility == View.VISIBLE) {
+                exitNativeStream(returnToHome = true)
+                return
+            }
+            val panel = activeInStreamPanel
+            if (panel != null) {
+                if (panel.visibility == View.VISIBLE) {
+                    panel.closePanel()
+                } else {
+                    activeTouchController?.resetAllInputs()
+                    panel.openPanel(StreamSettings.load(this, profilePrefsName()), latestStreamStats)
+                }
+                return
+            }
             exitNativeStream(returnToHome = true)
             return
         }
@@ -3150,7 +3143,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta20"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta21"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -3283,6 +3276,11 @@ class FluidAuroraView(context: Context) : View(context) {
     private val pSize = FloatArray(pCount)
     private val pPhase = FloatArray(pCount)
     private var particlesInited = false
+    private var convergeActive = false
+    private var convergeBlend = 0f
+    private var convergeBurstActive = false
+    private var convergeBurstTime = 0f
+    private var convergeAccent = Color.parseColor("#3B82F6")
 
     private fun initParticles() {
         var seed = 1337
@@ -3299,6 +3297,28 @@ class FluidAuroraView(context: Context) : View(context) {
             pPhase[i] = nextF() * 6.28f
         }
         particlesInited = true
+    }
+
+    fun setParticleConverge(active: Boolean, accentColor: Int) {
+        if (!particlesInited) initParticles()
+        convergeActive = active
+        convergeBurstActive = false
+        convergeBurstTime = 0f
+        convergeAccent = accentColor
+        if (active) {
+            targetParticleAlpha = 1f
+            setStage(STAGE_LOADING, accentColor)
+            targetParticleAlpha = 1f
+            start()
+        } else {
+            convergeBlend = 0f
+            setStage(STAGE_PARTICLES, accentColor)
+        }
+    }
+
+    fun triggerConvergeBurstOut() {
+        convergeBurstActive = true
+        convergeBurstTime = 0f
     }
 
     fun triggerBurstToParticles(accentColor: Int) {
@@ -3509,25 +3529,47 @@ class FluidAuroraView(context: Context) : View(context) {
             canvas.drawCircle(w * 0.5f, h * 0.5f, curR, blobPaint)
         }
 
-        // 5. Live micro-particle field (mengalir lembut di seluruh UI Native Home/Library/Settings/Profile)
-        particleAlpha = lerp(particleAlpha, targetParticleAlpha, (dt * 2.5f).coerceIn(0f, 1f))
+        // 5. Live micro-particle field (mengalir di Home/Library & berkumpul halus ke tengah saat loading game!)
+        particleAlpha = lerp(particleAlpha, targetParticleAlpha, (dt * 2.8f).coerceIn(0f, 1f))
+        convergeBlend = lerp(convergeBlend, if (convergeActive) 1f else 0f, (dt * 2.6f).coerceIn(0f, 1f))
+        if (convergeBurstActive) convergeBurstTime += dt
         if (particleAlpha > 0.02f) {
             if (!particlesInited) initParticles()
             val density = resources.displayMetrics.density
+            val ringCx = w * 0.5f
+            val ringCy = h * 0.39f
+            val ringBaseR = kotlin.math.min(w, h) * 0.168f
+            val acR = Color.red(convergeAccent)
+            val acG = Color.green(convergeAccent)
+            val acB = Color.blue(convergeAccent)
             for (i in 0 until pCount) {
                 pX[i] = (pX[i] + pVX[i] * dt + 1f) % 1f
                 pY[i] = (pY[i] + pVY[i] * dt + 1f) % 1f
-                val twinkle = 0.55f + 0.45f * sin(phase * 3.5f + pPhase[i])
-                val a = (particleAlpha * twinkle * 115f).toInt().coerceIn(0, 140)
-                val cx = pX[i] * w
-                val cy = pY[i] * h
-                val r = pSize[i] * density * (if (burstActive) (1f + (1f - burstProgress) * 0.9f) else 1f)
-                if (i % 3 == 0) {
+                var drawX = pX[i] * w
+                var drawY = pY[i] * h
+                if (convergeBlend > 0.01f) {
+                    val angle = (i.toFloat() / pCount.toFloat()) * 6.283185f + phase * (if (i % 2 == 0) 1.4f else -0.95f)
+                    val ringLayerR = ringBaseR * (if (i % 3 == 0) 0.78f else if (i % 3 == 1) 1.02f else 1.24f) + sin(phase * 3f + pPhase[i]) * 8f
+                    val burstExpand = if (convergeBurstActive) (1f + convergeBurstTime * 3.8f) else 1f
+                    val tx = ringCx + cos(angle) * ringLayerR * burstExpand
+                    val ty = ringCy + sin(angle) * ringLayerR * burstExpand
+                    drawX = lerp(drawX, tx, convergeBlend)
+                    drawY = lerp(drawY, ty, convergeBlend)
+                }
+                val twinkle = 0.58f + 0.42f * sin(phase * 3.8f + pPhase[i])
+                val burstFade = if (convergeBurstActive) (1f - convergeBurstTime * 1.9f).coerceIn(0f, 1f) else 1f
+                val maxA = lerp(118f, 235f, convergeBlend)
+                val a = (particleAlpha * twinkle * maxA * burstFade).toInt().coerceIn(0, 255)
+                val sizeBoost = lerp(1f, 1.38f, convergeBlend) * (if (burstActive) (1f + (1f - burstProgress) * 0.9f) else 1f)
+                val r = pSize[i] * density * sizeBoost
+                if (convergeBlend > 0.2f && i % 2 == 0) {
+                    particlePaint.color = Color.argb(a, ((acR + 215) / 2).coerceIn(0, 255), ((acG + 228) / 2).coerceIn(0, 255), ((acB + 255) / 2).coerceIn(0, 255))
+                } else if (i % 3 == 0) {
                     particlePaint.color = Color.argb(a, curC1R.toInt().coerceIn(0, 255), curC1G.toInt().coerceIn(0, 255), curC1B.toInt().coerceIn(0, 255))
                 } else {
                     particlePaint.color = Color.argb(a, 220, 234, 255)
                 }
-                canvas.drawCircle(cx, cy, r, particlePaint)
+                canvas.drawCircle(drawX, drawY, r, particlePaint)
             }
         }
 
