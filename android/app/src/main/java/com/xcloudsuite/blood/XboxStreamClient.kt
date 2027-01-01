@@ -926,9 +926,9 @@ class XboxStreamClient(
             val codecMap = mutableMapOf<String, String>()
             val rtxToApt = mutableMapOf<String, String>()
             for (i in videoStart until videoEnd) {
-                val rm = Regex("^a=rtpmap:(\d+)\s+([^/\s]+)/", RegexOption.IGNORE_CASE).find(lines[i])
+                val rm = Regex("^a=rtpmap:(\\d+)\\s+([^/\\s]+)/", RegexOption.IGNORE_CASE).find(lines[i])
                 if (rm != null) codecMap[rm.groupValues[1]] = rm.groupValues[2].uppercase()
-                val fm = Regex("^a=fmtp:(\d+)\s+.*apt=(\d+)", RegexOption.IGNORE_CASE).find(lines[i])
+                val fm = Regex("^a=fmtp:(\\d+)\\s+.*apt=(\\d+)", RegexOption.IGNORE_CASE).find(lines[i])
                 if (fm != null) rtxToApt[fm.groupValues[1]] = fm.groupValues[2]
             }
             val mParts = lines[videoStart].split(" ").toMutableList()
