@@ -488,10 +488,13 @@ class MainActivity : AppCompatActivity() {
             override fun getSavedUaMode(): String = this@MainActivity.getSavedUaMode()
             override fun getAuthState(): XboxAuthState = authManager.loadState()
             override fun getRecentGameIds(): List<String> = emptyList()
+            override fun onOpenLinkCodeLogin() {
+                showLinkCodeLoginDialog()
+            }
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta23"
+            override fun getAppVersion(): String = "8.0.0-beta24"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
@@ -716,6 +719,150 @@ class MainActivity : AppCompatActivity() {
         cookieBtn.visibility = View.VISIBLE
         Toast.makeText(this, "Silakan login akun Microsoft Xbox...", Toast.LENGTH_SHORT).show()
         webView.loadUrl(XboxAuthManager.buildOAuthLoginUrl())
+    }
+
+    private fun showLinkCodeLoginDialog() {
+        val pad = dp(18)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, dp(16), pad, dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FF0E172A"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#448B5CF6"))
+            }
+        }
+        val titleTv = TextView(this).apply {
+            text = "Login via Link Code Microsoft"
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val descTv = TextView(this).apply {
+            text = "Buka microsoft.com/link di browser/HP lain, lalu masukkan kode di bawah. Login ini menghasilkan refresh_token agar sesi tidak mudah kedaluwarsa."
+            setTextColor(Color.parseColor("#FFA9BBD4"))
+            textSize = 12f
+            setPadding(0, dp(6), 0, dp(12))
+        }
+        val codeBox = TextView(this).apply {
+            text = "Meminta kode..."
+            setTextColor(Color.parseColor("#FFD8B4FE"))
+            textSize = 28f
+            typeface = Typeface.MONOSPACE
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(14), dp(12), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#33000000"))
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.parseColor("#66A855F7"))
+            }
+        }
+        val statusTv = TextView(this).apply {
+            text = "Menghubungi login.live.com..."
+            setTextColor(Color.parseColor("#FF93C5FD"))
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(12))
+        }
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val copyBtn = TextView(this).apply {
+            text = "Salin Kode"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FF7C3AED"))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+        val openBtn = TextView(this).apply {
+            text = "Buka microsoft.com/link"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FF2563EB"))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+        btnRow.addView(copyBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        btnRow.addView(openBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            leftMargin = dp(8)
+        })
+        container.addView(titleTv)
+        container.addView(descTv)
+        container.addView(codeBox)
+        container.addView(statusTv)
+        container.addView(btnRow)
+
+        val dlg = AlertDialog.Builder(this)
+            .setView(container)
+            .setNegativeButton("Tutup", null)
+            .create()
+
+        var cancelled = false
+        var activeUserCode = ""
+        var activeVerifyUri = "https://www.microsoft.com/link"
+        copyBtn.setOnClickListener {
+            if (activeUserCode.isNotBlank()) {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Xbox Link Code", activeUserCode))
+                Toast.makeText(this, "Kode disalin: $activeUserCode", Toast.LENGTH_SHORT).show()
+            }
+        }
+        openBtn.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activeVerifyUri)))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Tidak dapat membuka browser", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dlg.setOnDismissListener { cancelled = true }
+        dlg.show()
+
+        thread {
+            try {
+                val session = authManager.requestDeviceCode()
+                activeUserCode = session.userCode
+                activeVerifyUri = session.verificationUri.ifBlank { "https://www.microsoft.com/link" }
+                runOnUiThread {
+                    if (!cancelled) {
+                        codeBox.text = session.userCode
+                        statusTv.text = "Menunggu persetujuan di ${session.verificationUri}..."
+                    }
+                }
+                val deadline = SystemClock.elapsedRealtime() + session.expiresInSec * 1000L
+                while (!cancelled && SystemClock.elapsedRealtime() < deadline) {
+                    Thread.sleep(session.intervalSec * 1000L)
+                    if (cancelled) break
+                    val access = authManager.pollDeviceCodeOnce(session.deviceCode)
+                    if (!access.isNullOrBlank()) {
+                        runOnUiThread {
+                            if (!cancelled) {
+                                statusTv.text = "Disetujui! Menukar token GSSV..."
+                                dlg.dismiss()
+                                handleOAuthTokenCaptured(access)
+                            }
+                        }
+                        break
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (!cancelled) {
+                        codeBox.text = "GAGAL"
+                        statusTv.text = e.message ?: "Gagal meminta kode Microsoft"
+                    }
+                }
+            }
+        }
     }
 
     private fun handleOAuthTokenCaptured(accessToken: String) {
@@ -943,11 +1090,27 @@ class MainActivity : AppCompatActivity() {
                         autoTokenRefreshInFlight = true
                         pendingAutoRetryGame = game
                         launchOverlay.updateStage("SESSION", "Token kedaluwarsa — memperbarui otomatis di latar belakang...")
-                        AppLogger.i("XboxAuthManager", "Auto-refreshing expired OAuth & TRANSFER_TOKEN silently...")
-                        webView.settings.userAgentString = resolveUserAgent("edge")
-                        inOAuthLoginMode = true
-                        inOAuthTransferMode = false
-                        webView.loadUrl(XboxAuthManager.buildOAuthLoginUrl())
+                        AppLogger.i("XboxAuthManager", "Auto-refreshing expired OAuth & TRANSFER_TOKEN (refresh_token first)...")
+                        val savedIp = getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).getString(keyRegionIp, "").orEmpty()
+                        thread {
+                            val ok = authManager.tryRefreshWithRefreshToken(savedIp)
+                            runOnUiThread {
+                                if (ok) {
+                                    val retry = pendingAutoRetryGame
+                                    pendingAutoRetryGame = null
+                                    autoTokenRefreshInFlight = false
+                                    if (retry != null) {
+                                        Toast.makeText(this@MainActivity, "Token diperbarui via refresh_token — melanjutkan ${retry.title}...", Toast.LENGTH_SHORT).show()
+                                        launchGameInStreamStage(retry)
+                                    }
+                                } else {
+                                    webView.settings.userAgentString = resolveUserAgent("edge")
+                                    inOAuthLoginMode = true
+                                    inOAuthTransferMode = false
+                                    webView.loadUrl(XboxAuthManager.buildOAuthLoginUrl())
+                                }
+                            }
+                        }
                         return
                     }
                     autoTokenRefreshInFlight = false
@@ -3195,7 +3358,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta23"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta24"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -3333,6 +3496,11 @@ class FluidAuroraView(context: Context) : View(context) {
     private var convergeBurstActive = false
     private var convergeBurstTime = 0f
     private var convergeAccent = Color.parseColor("#3B82F6")
+    private var shadersWarmedUp = false
+
+    init {
+        initParticles()
+    }
 
     private fun initParticles() {
         var seed = 1337
@@ -3581,7 +3749,24 @@ class FluidAuroraView(context: Context) : View(context) {
             canvas.drawCircle(w * 0.5f, h * 0.5f, curR, blobPaint)
         }
 
-        // 5. Live micro-particle field (mengalir di Home/Library & berkumpul halus ke tengah saat loading game!)
+        // 5. Live micro-particle field (pre-rendered dari awal masuk app agar ledakan pertama 0 stutter!)
+        if (!particlesInited) initParticles()
+        for (i in 0 until pCount) {
+            pX[i] = (pX[i] + pVX[i] * dt + 1f) % 1f
+            pY[i] = (pY[i] + pVY[i] * dt + 1f) % 1f
+        }
+        if (!shadersWarmedUp && w > 0f && h > 0f) {
+            shadersWarmedUp = true
+            particlePaint.color = Color.argb(1, 220, 234, 255)
+            canvas.drawCircle(-100f, -100f, 4f, particlePaint)
+            blobPaint.shader = RadialGradient(
+                -100f, -100f, 16f,
+                intArrayOf(Color.argb(1, 255, 255, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(-100f, -100f, 16f, blobPaint)
+        }
         particleAlpha = lerp(particleAlpha, targetParticleAlpha, (dt * 2.8f).coerceIn(0f, 1f))
         convergeBlend = lerp(convergeBlend, if (convergeActive) 1f else 0f, (dt * 2.6f).coerceIn(0f, 1f))
         if (convergeBurstActive) convergeBurstTime += dt
@@ -3595,8 +3780,6 @@ class FluidAuroraView(context: Context) : View(context) {
             val acG = Color.green(convergeAccent)
             val acB = Color.blue(convergeAccent)
             for (i in 0 until pCount) {
-                pX[i] = (pX[i] + pVX[i] * dt + 1f) % 1f
-                pY[i] = (pY[i] + pVY[i] * dt + 1f) % 1f
                 var drawX = pX[i] * w
                 var drawY = pY[i] * h
                 if (convergeBlend > 0.01f) {

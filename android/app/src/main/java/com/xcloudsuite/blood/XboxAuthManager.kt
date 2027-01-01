@@ -13,6 +13,14 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 
+data class DeviceCodeSession(
+    val userCode: String,
+    val deviceCode: String,
+    val verificationUri: String,
+    val intervalSec: Int,
+    val expiresInSec: Int
+)
+
 data class XboxAuthState(
     val signedIn: Boolean = false,
     val gamertag: String = "",
@@ -385,6 +393,115 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
             )
         } catch (e: Exception) {
             saveError("Auth error: ${e.message ?: "gagal koneksi"}")
+        }
+    }
+
+    /**
+     * Memulai Microsoft OAuth 2.0 Device Code Flow (Login via Link Code seperti XStreaming).
+     */
+    fun requestDeviceCode(): DeviceCodeSession {
+        val url = "https://login.live.com/oauth20_connect.srf"
+        val body = "client_id=${URLEncoder.encode(CLIENT_ID, "UTF-8")}" +
+            "&scope=${URLEncoder.encode(SCOPE, "UTF-8")}" +
+            "&response_type=device_code"
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10000
+            readTimeout = 10000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        }
+        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val txt = (if (code in 200..299) conn.inputStream else conn.errorStream)
+            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        conn.disconnect()
+        if (code !in 200..299) {
+            throw IllegalStateException("Device code HTTP $code: ${txt.take(140)}")
+        }
+        val o = JSONObject(txt)
+        return DeviceCodeSession(
+            userCode = o.optString("user_code"),
+            deviceCode = o.optString("device_code"),
+            verificationUri = o.optString("verification_uri", "https://www.microsoft.com/link"),
+            intervalSec = o.optInt("interval", 5).coerceAtLeast(3),
+            expiresInSec = o.optInt("expires_in", 600)
+        )
+    }
+
+    /**
+     * Poll 1x status otorisasi Device Code. Mengembalikan access_token jika user sudah approve,
+     * atau null jika masih "authorization_pending".
+     */
+    fun pollDeviceCodeOnce(deviceCode: String): String? {
+        val url = "https://login.live.com/oauth20_token.srf"
+        val body = "grant_type=urn:ietf:params:oauth:grant-type:device_code" +
+            "&client_id=${URLEncoder.encode(CLIENT_ID, "UTF-8")}" +
+            "&device_code=${URLEncoder.encode(deviceCode, "UTF-8")}"
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10000
+            readTimeout = 10000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        }
+        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val txt = (if (code in 200..299) conn.inputStream else conn.errorStream)
+            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        conn.disconnect()
+        val o = try { JSONObject(txt) } catch (_: Exception) { JSONObject() }
+        val access = o.optString("access_token")
+        if (access.isNotBlank()) {
+            val refresh = o.optString("refresh_token")
+            if (refresh.isNotBlank()) {
+                prefs().edit().putString("refresh_token", refresh).commit()
+            }
+            AppLogger.i(tag, "Device Code approved! access_token=${access.length} chars refresh=${refresh.length}")
+            return access
+        }
+        val err = o.optString("error")
+        if (err == "authorization_pending" || err == "slow_down") {
+            return null
+        }
+        throw IllegalStateException("Link code gagal: ${err.ifBlank { txt.take(120) }}")
+    }
+
+    /**
+     * Refresh otomatis via refresh_token (tanpa WebView) bila tersedia dari login Link Code!
+     */
+    fun tryRefreshWithRefreshToken(forwardedIp: String = ""): Boolean {
+        val rt = prefs().getString("refresh_token", "").orEmpty()
+        if (rt.isBlank()) return false
+        return try {
+            val url = "https://login.live.com/oauth20_token.srf"
+            val body = "grant_type=refresh_token" +
+                "&client_id=${URLEncoder.encode(CLIENT_ID, "UTF-8")}" +
+                "&refresh_token=${URLEncoder.encode(rt, "UTF-8")}" +
+                "&scope=${URLEncoder.encode(SCOPE, "UTF-8")}"
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 10000
+                readTimeout = 10000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            }
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val txt = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            conn.disconnect()
+            val o = JSONObject(txt)
+            val at = o.optString("access_token")
+            val newRt = o.optString("refresh_token")
+            if (at.isNotBlank()) {
+                if (newRt.isNotBlank()) prefs().edit().putString("refresh_token", newRt).commit()
+                val st = exchangeOAuthTokenForGssv(at, forwardedIp)
+                AppLogger.i(tag, "Pure HTTP refresh_token OK: signedIn=${st.signedIn}")
+                st.signedIn
+            } else false
+        } catch (e: Exception) {
+            AppLogger.w(tag, "refresh_token warn: ${e.message}")
+            false
         }
     }
 

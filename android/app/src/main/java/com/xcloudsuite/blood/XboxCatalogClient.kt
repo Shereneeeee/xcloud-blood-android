@@ -205,9 +205,11 @@ class XboxCatalogClient(private val context: Context) {
         val fallback = getCuratedFallbackCatalog()
         return try {
             val gssvProductToTitle = LinkedHashMap<String, String>()
+            val gssvEntitledPids = HashSet<String>()
             var loadedFromGssv = false
 
-            // 1. Jika sudah login, tarik daftar game ASLI yang tersedia di offering akun (GET /v2/titles)
+            // 1. Jika sudah login, tarik SELURUH daftar game di offering akun (GET /v2/titles)
+            //    Termasuk game "Stream Your Own Game" (hasEntitlement=true) tanpa batas 300!
             if (authState != null && authState.signedIn && authState.gsToken.isNotBlank()) {
                 val baseHost = authState.regionBaseUri.trim().trimEnd('/').ifBlank {
                     "https://xgpuweb.gssv-play-prod.xboxlive.com"
@@ -224,10 +226,16 @@ class XboxCatalogClient(private val context: Context) {
                         val pid = details?.optString("productId").orEmpty().trim()
                         val hasEnt = details?.optBoolean("hasEntitlement", false) == true
                         if (pid.isNotBlank() && tid.isNotBlank()) {
-                            if (hasEnt) prioritized.add(pid to tid) else others.add(pid to tid)
+                            if (hasEnt) {
+                                gssvEntitledPids.add(pid)
+                                gssvEntitledPids.add(pid.uppercase())
+                                prioritized.add(pid to tid)
+                            } else {
+                                others.add(pid to tid)
+                            }
                         }
                     }
-                    // Prioritaskan game dengan entitlement & Fortnite, lalu sisa library hingga 300 judul
+                    // Prioritaskan game Stream Your Own Game / owned terlebih dahulu, lalu game populer, lalu seluruh katalog xCloud
                     for (fb in fallback) {
                         prioritized.firstOrNull { it.first.equals(fb.id, true) }?.let {
                             gssvProductToTitle[it.first] = it.second
@@ -235,16 +243,12 @@ class XboxCatalogClient(private val context: Context) {
                     }
                     for ((pid, tid) in prioritized) {
                         if (!gssvProductToTitle.containsKey(pid)) gssvProductToTitle[pid] = tid
-                        if (gssvProductToTitle.size >= 300) break
                     }
-                    if (gssvProductToTitle.size < 180) {
-                        for ((pid, tid) in others) {
-                            if (!gssvProductToTitle.containsKey(pid)) gssvProductToTitle[pid] = tid
-                            if (gssvProductToTitle.size >= 300) break
-                        }
+                    for ((pid, tid) in others) {
+                        if (!gssvProductToTitle.containsKey(pid)) gssvProductToTitle[pid] = tid
                     }
                     loadedFromGssv = gssvProductToTitle.isNotEmpty()
-                    AppLogger.i(tag, "GSSV /v2/titles loaded: total=${gssvArr.length()} selected=${gssvProductToTitle.size} entitled=${prioritized.size}")
+                    AppLogger.i(tag, "GSSV /v2/titles FULL loaded: total=${gssvArr.length()} selected=${gssvProductToTitle.size} entitled_byog=${prioritized.size}")
                 } catch (e: Exception) {
                     AppLogger.w(tag, "GSSV /v2/titles catalog fallback to SIGL: ${e.message}")
                 }
@@ -280,7 +284,7 @@ class XboxCatalogClient(private val context: Context) {
             )
             val result = mutableListOf<XCloudGameItem>()
             val seenTitles = HashSet<String>()
-            val batches = orderedIds.distinct().chunked(50)
+            val batches = orderedIds.distinct().take(1800).chunked(60)
             var idx = 0
 
             for (batch in batches) {
@@ -294,7 +298,8 @@ class XboxCatalogClient(private val context: Context) {
                         val pid = p.optString("ProductId").trim()
                         val lp = p.optJSONArray("LocalizedProperties")?.optJSONObject(0) ?: continue
                         val prodType = p.optString("ProductType", "").trim()
-                        if (prodType.isNotBlank() && !prodType.equals("Game", ignoreCase = true)) continue
+                        val isGssvItem = gssvProductToTitle.containsKey(pid)
+                        if (!isGssvItem && prodType.isNotBlank() && !prodType.equals("Game", ignoreCase = true)) continue
                         val title = lp.optString("ProductTitle").trim()
                         if (title.isBlank()) continue
                         val lowerTitle = title.lowercase()
@@ -305,11 +310,13 @@ class XboxCatalogClient(private val context: Context) {
                         val launchId = gssvTid ?: pid
                         val publisher = lp.optString("PublisherName", "Xbox").trim()
                         val rawCat = p.optJSONObject("Properties")?.optString("Category", "").orEmpty()
-                        val cat = mapCategory(rawCat, title, idx)
+                        val isOwnedByog = gssvEntitledPids.contains(pid) || gssvEntitledPids.contains(pid.uppercase())
+                        val cat = if (isOwnedByog && !title.equals("Fortnite", true)) "Milikmu" else mapCategory(rawCat, title, idx)
                         val imgUrl = pickBestImageUrl(lp.optJSONArray("Images"))
                         val slug = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
                         val badge = when {
                             gssvTid != null && cat == "Gratis" -> "FREE • CLOUD"
+                            isOwnedByog -> "MILIKMU • BYOG"
                             gssvTid != null -> "SIAP MAIN"
                             cat == "Gratis" -> "FREE"
                             cat == "Baru" -> "BARU"

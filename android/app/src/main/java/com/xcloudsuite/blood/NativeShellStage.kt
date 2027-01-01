@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
@@ -25,6 +27,7 @@ import kotlin.concurrent.thread
 interface NativeShellCallbacks {
     fun onLaunchGame(game: XCloudGameItem)
     fun onOpenWebLogin()
+    fun onOpenLinkCodeLogin()
     fun onOpenCookieEditor()
     fun onOpenProfileGate()
     fun onOpenManageActiveProfile()
@@ -65,6 +68,17 @@ class NativeShellStage(
     private var activeTab = "beranda"
     private var selectedCategory = "Semua"
     private var searchQuery = ""
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var berandaSearchRunnable: Runnable? = null
+    private var librarySearchRunnable: Runnable? = null
+    private var libraryVisibleLimit = 24
+    private val libraryPageStep = 24
+
+    private fun normalizeSearchText(s: String): String =
+        s.lowercase(Locale.ROOT)
+            .replace(Regex("[:\\-'’™®.]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
     private var games: List<XCloudGameItem> = catalogClient.loadCachedCatalog()
 
     private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
@@ -360,13 +374,14 @@ class NativeShellStage(
 
         fun rebuildRails(query: String) {
             railsCol.removeAllViews()
-            val q = query.trim().lowercase()
+            val q = normalizeSearchText(query)
             val all = if (games.isNotEmpty()) games else catalogClient.getCuratedFallbackCatalog()
             if (q.isNotEmpty()) {
                 val hits = all.filter {
-                    it.title.lowercase().contains(q) ||
-                        it.publisher.lowercase().contains(q) ||
-                        it.category.lowercase().contains(q)
+                    normalizeSearchText(it.title).contains(q) ||
+                        normalizeSearchText(it.publisher).contains(q) ||
+                        normalizeSearchText(it.category).contains(q) ||
+                        normalizeSearchText(it.id).contains(q)
                 }
                 if (hits.isEmpty()) {
                     railsCol.addView(TextView(context).apply {
@@ -381,23 +396,29 @@ class NativeShellStage(
                 return
             }
 
+            val ownedList = all.filter {
+                it.category.equals("Milikmu", true) ||
+                    it.badge.contains("MILIKMU", true) ||
+                    it.badge.contains("BYOG", true)
+            }
             val freeList = all.filter { it.category.equals("Gratis", true) || it.badge.contains("FREE", true) }
             val popList = all.filter { it.category.equals("Populer", true) || it.badge.contains("POPULER", true) }
             val actionList = all.filter {
-                val c = it.category.lowercase()
+                val c = it.category.lowercase(Locale.ROOT)
                 c.contains("aksi") || c.contains("action") || c.contains("shoot")
             }
             val rpgList = all.filter {
-                val c = it.category.lowercase()
+                val c = it.category.lowercase(Locale.ROOT)
                 c.contains("rpg") || c.contains("petualang") || c.contains("adventure")
             }
             val sportList = all.filter {
-                val c = it.category.lowercase()
+                val c = it.category.lowercase(Locale.ROOT)
                 c.contains("olahraga") || c.contains("sport") || c.contains("balap") || c.contains("racing")
             }
-            val used = (freeList + popList + actionList + rpgList + sportList).map { it.id }.toSet()
+            val used = (ownedList + freeList + popList + actionList + rpgList + sportList).map { it.id }.toSet()
             val otherList = all.filter { it.id !in used }
 
+            addRail("Milikmu • Stream Your Own Game", ownedList)
             addRail("Gratis • Free to Play", freeList)
             addRail("Populer di Cloud", popList)
             addRail("Aksi & Shooter", actionList)
@@ -411,7 +432,10 @@ class NativeShellStage(
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 berandaSearchQuery = s?.toString().orEmpty()
-                rebuildRails(berandaSearchQuery)
+                berandaSearchRunnable?.let { uiHandler.removeCallbacks(it) }
+                val r = Runnable { rebuildRails(berandaSearchQuery) }
+                berandaSearchRunnable = r
+                uiHandler.postDelayed(r, 180L)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -464,14 +488,35 @@ class NativeShellStage(
             setPadding(0, dp(6), 0, dp(16))
         }
 
-        fun rebuildGrid() {
-            gridContainer.removeAllViews()
-            val q = searchQuery.trim().lowercase(Locale.ROOT)
-            val filtered = games.filter { g ->
-                val catOk = (selectedCategory == "Semua" || g.category.equals(selectedCategory, ignoreCase = true))
-                val qOk = (q.isEmpty() || g.title.lowercase(Locale.ROOT).contains(q) || g.publisher.lowercase(Locale.ROOT).contains(q))
+        var currentFilteredCount = 0
+        var isAppendingPage = false
+
+        fun filterLibraryGames(): List<XCloudGameItem> {
+            val q = normalizeSearchText(searchQuery)
+            val all = if (games.isNotEmpty()) games else catalogClient.getCuratedFallbackCatalog()
+            return all.filter { g ->
+                val catOk = when {
+                    selectedCategory == "Semua" -> true
+                    selectedCategory.equals("Milikmu", true) ->
+                        g.category.equals("Milikmu", true) ||
+                            g.badge.contains("MILIKMU", true) ||
+                            g.badge.contains("BYOG", true)
+                    else -> g.category.equals(selectedCategory, ignoreCase = true)
+                }
+                val qOk = q.isEmpty() ||
+                    normalizeSearchText(g.title).contains(q) ||
+                    normalizeSearchText(g.publisher).contains(q) ||
+                    normalizeSearchText(g.category).contains(q) ||
+                    normalizeSearchText(g.id).contains(q)
                 catOk && qOk
             }
+        }
+
+        fun rebuildGrid(resetPage: Boolean = true) {
+            if (resetPage) libraryVisibleLimit = libraryPageStep
+            gridContainer.removeAllViews()
+            val filtered = filterLibraryGames()
+            currentFilteredCount = filtered.size
             if (filtered.isEmpty()) {
                 val empty = TextView(context).apply {
                     text = "Tidak ada game yang cocok dengan filter."
@@ -484,15 +529,25 @@ class NativeShellStage(
                 return
             }
 
+            val countInfo = TextView(context).apply {
+                val shown = minOf(libraryVisibleLimit, filtered.size)
+                text = "Menampilkan $shown dari ${filtered.size} game"
+                setTextColor(Color.parseColor("#FF93A8C6"))
+                textSize = 11f
+                setPadding(dp(2), 0, dp(2), dp(6))
+            }
+            gridContainer.addView(countInfo)
+
+            val pageItems = filtered.take(libraryVisibleLimit)
             val cols = 4
             var idx = 0
-            while (idx < filtered.size) {
+            while (idx < pageItems.size) {
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                 }
                 for (c in 0 until cols) {
-                    if (idx < filtered.size) {
-                        val card = buildGameCard(filtered[idx], 0, 88)
+                    if (idx < pageItems.size) {
+                        val card = buildGameCard(pageItems[idx], 0, 88)
                         row.addView(card, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                             if (c > 0) leftMargin = dp(10)
                         })
@@ -507,6 +562,32 @@ class NativeShellStage(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(10) })
+            }
+
+            if (libraryVisibleLimit < filtered.size) {
+                val rem = filtered.size - libraryVisibleLimit
+                val loadStep = minOf(libraryPageStep, rem)
+                val moreBtn = TextView(context).apply {
+                    text = "Muat Lebih Banyak (+$loadStep) • Sisa $rem game"
+                    setTextColor(Color.WHITE)
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setPadding(dp(16), dp(11), dp(16), dp(11))
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#332563EB"))
+                        cornerRadius = dp(14).toFloat()
+                        setStroke(dp(1), Color.parseColor("#6660A5FA"))
+                    }
+                    setOnClickListener {
+                        libraryVisibleLimit += libraryPageStep
+                        rebuildGrid(resetPage = false)
+                    }
+                }
+                gridContainer.addView(moreBtn, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4); bottomMargin = dp(8) })
             }
         }
 
@@ -526,6 +607,7 @@ class NativeShellStage(
                 }
                 setOnClickListener {
                     selectedCategory = cat
+                    libraryVisibleLimit = libraryPageStep
                     renderActiveTab(animate = false)
                 }
             }
@@ -544,13 +626,28 @@ class NativeShellStage(
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 searchQuery = s?.toString().orEmpty()
-                rebuildGrid()
+                librarySearchRunnable?.let { uiHandler.removeCallbacks(it) }
+                val r = Runnable { rebuildGrid(resetPage = true) }
+                librarySearchRunnable = r
+                uiHandler.postDelayed(r, 180L)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
 
-        rebuildGrid()
+        rebuildGrid(resetPage = true)
         gridScroll.addView(gridContainer)
+        gridScroll.viewTreeObserver.addOnScrollChangedListener {
+            if (!isAppendingPage && libraryVisibleLimit < currentFilteredCount) {
+                val child = gridScroll.getChildAt(0) ?: return@addOnScrollChangedListener
+                val diff = child.bottom - (gridScroll.height + gridScroll.scrollY)
+                if (diff <= dp(220)) {
+                    isAppendingPage = true
+                    libraryVisibleLimit += libraryPageStep
+                    rebuildGrid(resetPage = false)
+                    gridScroll.post { isAppendingPage = false }
+                }
+            }
+        }
         wrap.addView(gridScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             0,
@@ -755,6 +852,7 @@ class NativeShellStage(
         col.addView(buildSectionCard("Alat & Integrasi xCloud Suite") {
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             val tools = listOf(
+                Triple("Login via Link Code", "#248B5CF6") { callbacks.onOpenLinkCodeLogin() },
                 Triple("Cookie Login / Editor", "#2422C55E") { callbacks.onOpenCookieEditor() },
                 Triple("Login via WebView", "#243B82F6") { callbacks.onOpenWebLogin() },
                 Triple("Refresh Katalog", "#20FFFFFF") { callbacks.onRefreshCatalog() },
@@ -877,19 +975,36 @@ class NativeShellStage(
             addView(status)
 
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            val loginBtn = TextView(context).apply {
-                text = if (auth.signedIn) "Refresh Login WebView" else "Login via WebView"
+            val linkCodeBtn = TextView(context).apply {
+                text = "Login via Link Code"
                 setTextColor(Color.WHITE)
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(16), dp(8), dp(16), dp(8))
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#FF7C3AED"))
+                    cornerRadius = dp(12).toFloat()
+                }
+                setOnClickListener { callbacks.onOpenLinkCodeLogin() }
+            }
+            row.addView(linkCodeBtn)
+
+            val loginBtn = TextView(context).apply {
+                text = if (auth.signedIn) "Refresh WebView" else "Login WebView"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(14), dp(8), dp(14), dp(8))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#FF2563EB"))
                     cornerRadius = dp(12).toFloat()
                 }
                 setOnClickListener { callbacks.onOpenWebLogin() }
             }
-            row.addView(loginBtn)
+            row.addView(loginBtn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(8) })
 
             val cookieBtn = TextView(context).apply {
                 text = "Cookie Login"
