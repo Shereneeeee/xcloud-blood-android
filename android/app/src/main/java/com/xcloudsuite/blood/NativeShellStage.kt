@@ -75,6 +75,8 @@ class NativeShellStage(
     private var activeTab = "beranda"
     private var selectedCategory = "Semua"
     private var searchQuery = ""
+    private var settingsScrollY = 0
+    private var activeSettingsScroll: ScrollView? = null
     private val uiHandler = Handler(Looper.getMainLooper())
     private var berandaSearchRunnable: Runnable? = null
     private var librarySearchRunnable: Runnable? = null
@@ -469,26 +471,28 @@ class NativeShellStage(
                     p.style = Paint.Style.FILL
                 }
                 "manga" -> {
-                    p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#0B0B0D"), Color.parseColor("#232327"), Shader.TileMode.CLAMP)
-                    c.drawRect(0f, 0f, w, h, p)
                     p.shader = null
-                    val cx = w * 0.5f; val cy = h * 0.5f
-                    // Screentone corner dots
-                    p.color = Color.parseColor("#44FFFFFF")
-                    for (gx in 0..8) for (gy in 0..4) {
-                        if (gx < 2 || gx > 6) {
-                            c.drawCircle(w * (0.05f + gx * 0.11f), h * (0.12f + gy * 0.19f), 2.0f, p)
+                    p.color = Color.parseColor("#09090B")
+                    c.drawRect(0f, 0f, w, h, p)
+                    val rowH = (h - 8f) / 3f
+                    val shifts = floatArrayOf(0f, -14f, -6f)
+                    for (r in 0 until 3) {
+                        val ry = 2f + r * (rowH + 2f)
+                        var x = shifts[r]
+                        var idx = 0
+                        while (x < w + 24f) {
+                            val pw = 24f + (idx % 2) * 10f
+                            p.color = if ((idx + r) % 2 == 0) Color.parseColor("#FF27272A") else Color.parseColor("#FF3F3F46")
+                            c.drawRect(x, ry, x + pw - 2f, ry + rowH, p)
+                            p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f; p.color = Color.parseColor("#AAE4E4E7")
+                            c.drawRect(x, ry, x + pw - 2f, ry + rowH, p)
+                            p.style = Paint.Style.FILL
+                            // Diagonal ink slash accent
+                            p.color = Color.parseColor("#55FAFAFA")
+                            c.drawLine(x + 3f, ry + rowH - 3f, x + pw - 5f, ry + 3f, p)
+                            x += pw
+                            idx++
                         }
-                    }
-                    // Dynamic radial focus speed lines
-                    p.strokeWidth = 2.1f
-                    for (i in 0 until 18) {
-                        val a = i * (6.28318f / 18f)
-                        p.color = if (i % 3 == 0) Color.parseColor("#DDE4E4E7") else Color.parseColor("#77A1A1AA")
-                        c.drawLine(
-                            cx + kotlin.math.cos(a) * h * 0.24f, cy + kotlin.math.sin(a) * h * 0.24f,
-                            cx + kotlin.math.cos(a) * w * 0.72f, cy + kotlin.math.sin(a) * w * 0.72f, p
-                        )
                     }
                 }
                 "cute" -> {
@@ -732,6 +736,9 @@ class NativeShellStage(
     }
 
     private fun renderActiveTab(animate: Boolean) {
+        if (activeTab == "settings") {
+            activeSettingsScroll?.let { settingsScrollY = it.scrollY }
+        }
         contentHost.removeAllViews()
         val view: View = when (activeTab) {
             "library" -> buildLibraryTab()
@@ -1223,6 +1230,7 @@ class NativeShellStage(
     // =========================================================================
     private fun buildSettingsTab(): View {
         val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
+        activeSettingsScroll = scroll
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(20))
@@ -1243,7 +1251,7 @@ class NativeShellStage(
                 Triple("ember", "Crimson Ember", "Bara vulkanik menyala"),
                 Triple("pixel", "Retro Pixel", "Langit & awan 8-bit kotak"),
                 Triple("comic", "Pop Comic", "Sunburst & halftone pop-art"),
-                Triple("manga", "Ink Manga", "Speedline monokrom dramatis"),
+                Triple("manga", "Manga 3-Row", "CSM • Vagabond • Berserk"),
                 Triple("cute", "Pastel Cute", "Hati & gelembung pastel"),
                 Triple("sakura", "Sakura Breeze", "Kelopak sakura malam bulan")
             )
@@ -1565,6 +1573,10 @@ class NativeShellStage(
         })
 
         scroll.addView(col)
+        if (settingsScrollY > 0) {
+            val restoreY = settingsScrollY
+            scroll.post { scroll.scrollTo(0, restoreY) }
+        }
         return scroll
     }
 

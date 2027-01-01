@@ -525,7 +525,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta29"
+            override fun getAppVersion(): String = "8.0.0-beta30"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
@@ -3395,7 +3395,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta29"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta30"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -3536,10 +3536,82 @@ class FluidAuroraView(context: Context) : View(context) {
     private var shadersWarmedUp = false
     private var themeMode: String = "aurora"
     private val themePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val mangaBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        val cm = android.graphics.ColorMatrix().apply { setSaturation(0f) }
+        colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+    }
+    private val mangaRowLabels = arrayOf("CHAINSAW MAN", "VAGABOND", "BERSERK")
+    private val mangaRowUrls = arrayOf(
+        arrayOf(
+            "https://cdna.artstation.com/p/assets/images/images/055/464/596/large/nestor-ramos-rochaku-chainsaw-man-estilo-kentaro-miura-2.jpg?1666995441",
+            "https://i.redd.it/hml1juqsw4ad1.png",
+            "https://i.redd.it/1aqyf6uywlf21.jpg"
+        ),
+        arrayOf(
+            "https://i.redd.it/juil94ff2rm41.jpg"
+        ),
+        arrayOf(
+            "https://i.ebayimg.com/images/g/s9sAAeSwU8Fpp3u3/s-l1200.jpg",
+            "https://i.redd.it/l41y2gm8nxd21.png"
+        )
+    )
+    private val mangaBitmaps = Array<MutableList<Bitmap>>(3) { mutableListOf() }
+    @Volatile private var mangaLoadStarted = false
 
     fun setThemeMode(mode: String) {
         themeMode = mode.lowercase()
+        if (themeMode == "manga") ensureMangaPanelsLoaded()
         invalidate()
+    }
+
+    private fun ensureMangaPanelsLoaded() {
+        if (mangaLoadStarted) return
+        mangaLoadStarted = true
+        kotlin.concurrent.thread {
+            val cacheDir = java.io.File(context.cacheDir, "manga_panels").apply { mkdirs() }
+            for (rowIdx in mangaRowUrls.indices) {
+                for ((pIdx, url) in mangaRowUrls[rowIdx].withIndex()) {
+                    try {
+                        val f = java.io.File(cacheDir, "r${rowIdx}_p${pIdx}.img")
+                        val bytes: ByteArray? = if (f.exists() && f.length() > 1024L) {
+                            f.readBytes()
+                        } else {
+                            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                                connectTimeout = 7000
+                                readTimeout = 9000
+                                instanceFollowRedirects = true
+                                setRequestProperty("User-Agent", "Mozilla/5.0 (Android) xCloudSuite/8.0")
+                            }
+                            val data = if (conn.responseCode in 200..299) {
+                                conn.inputStream.use { it.readBytes() }
+                            } else null
+                            conn.disconnect()
+                            if (data != null && data.size > 1024) {
+                                try { f.writeBytes(data) } catch (_: Exception) {}
+                            }
+                            data
+                        }
+                        if (bytes != null) {
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                            var sample = 1
+                            while (bounds.outWidth / sample > 560) sample *= 2
+                            val opts = BitmapFactory.Options().apply {
+                                inSampleSize = sample
+                                inPreferredConfig = Bitmap.Config.RGB_565
+                            }
+                            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                            if (decoded != null) {
+                                synchronized(mangaBitmaps) {
+                                    mangaBitmaps[rowIdx].add(decoded)
+                                }
+                                postInvalidate()
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
+            }
+        }
     }
 
     init {
@@ -4102,47 +4174,74 @@ class FluidAuroraView(context: Context) : View(context) {
     }
 
     private fun drawMangaTheme(canvas: Canvas, w: Float, h: Float) {
-        bgPaint.shader = LinearGradient(
-            0f, 0f, w, h,
-            intArrayOf(Color.parseColor("#0A0A0C"), Color.parseColor("#17171B"), Color.parseColor("#0E0E11")),
-            null,
-            Shader.TileMode.CLAMP
-        )
+        ensureMangaPanelsLoaded()
+        val d = resources.displayMetrics.density
+        bgPaint.shader = null
+        bgPaint.color = Color.parseColor("#070709")
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        val cx = w * 0.5f; val cy = h * 0.48f
-        val innerR = kotlin.math.min(w, h) * 0.34f
-        val outerR = kotlin.math.max(w, h) * 0.85f
-        // Screentone dot bands on left & right edges
-        val step = (kotlin.math.min(w, h) / 18f).coerceAtLeast(20f)
-        themePaint.color = Color.argb(44, 244, 244, 245)
-        var y = step * 0.5f
-        while (y < h) {
-            var x = step * 0.5f
-            while (x < w) {
-                val distNorm = kotlin.math.abs(x - cx) / (w * 0.5f)
-                if (distNorm > 0.55f) {
-                    canvas.drawCircle(x, y, (distNorm * 3.1f), themePaint)
+        val gutter = 8f * d
+        val rowH = (h - gutter * 4f) / 3f
+        val panelW = (rowH * 1.62f).coerceAtLeast(180f * d)
+        val stride = panelW + gutter
+        val srcRect = android.graphics.Rect()
+        val dstRect = android.graphics.RectF()
+        val speeds = floatArrayOf(34f * d, -42f * d, 28f * d)
+
+        for (r in 0 until 3) {
+            val ry = gutter + r * (rowH + gutter)
+            val bmps = synchronized(mangaBitmaps) { mangaBitmaps[r].toList() }
+            val rawShift = (phase * speeds[r] * 2.2f) % stride
+            val startX = if (rawShift > 0f) rawShift - stride else rawShift
+            var x = startX
+            var slot = 0
+            while (x < w + stride) {
+                dstRect.set(x, ry, x + panelW, ry + rowH)
+                if (bmps.isNotEmpty()) {
+                    val bmp = bmps[(slot + r) % bmps.size]
+                    val bw = bmp.width; val bh = bmp.height
+                    val targetRatio = panelW / rowH
+                    val bmpRatio = bw.toFloat() / bh.coerceAtLeast(1).toFloat()
+                    if (bmpRatio > targetRatio) {
+                        val cw = (bh * targetRatio).toInt().coerceAtLeast(1)
+                        val cx0 = (bw - cw) / 2
+                        srcRect.set(cx0, 0, cx0 + cw, bh)
+                    } else {
+                        val ch = (bw / targetRatio).toInt().coerceAtLeast(1)
+                        val cy0 = (bh - ch) / 2
+                        srcRect.set(0, cy0, bw, cy0 + ch)
+                    }
+                    canvas.drawBitmap(bmp, srcRect, dstRect, mangaBitmapPaint)
+                } else {
+                    // Offline stylized manga ink fallback panel
+                    themePaint.style = Paint.Style.FILL
+                    themePaint.color = if ((slot + r) % 2 == 0) Color.parseColor("#FF18181B") else Color.parseColor("#FF27272A")
+                    canvas.drawRect(dstRect, themePaint)
+                    themePaint.color = Color.argb(38, 255, 255, 255)
+                    for (k in 0..5) {
+                        canvas.drawLine(
+                            dstRect.left + k * (panelW / 5f), dstRect.bottom,
+                            dstRect.left + k * (panelW / 5f) + 28f * d, dstRect.top, themePaint
+                        )
+                    }
+                    themePaint.color = Color.argb(120, 244, 244, 245)
+                    themePaint.textSize = 16f * d
+                    themePaint.typeface = Typeface.DEFAULT_BOLD
+                    canvas.drawText(mangaRowLabels[r], dstRect.left + 12f * d, dstRect.centerY() + 6f * d, themePaint)
                 }
-                x += step
+                // Crisp white/ink manga panel border
+                themePaint.style = Paint.Style.STROKE
+                themePaint.strokeWidth = 2.2f * d
+                themePaint.color = Color.argb(175, 244, 244, 245)
+                canvas.drawRect(dstRect, themePaint)
+                themePaint.style = Paint.Style.FILL
+                x += stride
+                slot++
             }
-            y += step
         }
-        // Dramatic manga speed/focus lines pulsing gently
-        themePaint.style = Paint.Style.STROKE
-        for (i in 0 until 42) {
-            val a = i * (6.28318f / 42f) + sin(phase * 1.6f + i) * 0.015f
-            val jitter = ((i * 19 + (phase * 6f).toInt()) % 11) / 11f
-            val rStart = innerR * (0.85f + jitter * 0.45f)
-            themePaint.strokeWidth = (1.1f + (i % 3) * 0.95f) * resources.displayMetrics.density * 0.55f
-            themePaint.color = if (i % 4 == 0) Color.argb(95, 250, 250, 250) else Color.argb(48, 161, 161, 170)
-            canvas.drawLine(
-                cx + cos(a) * rStart, cy + sin(a) * rStart,
-                cx + cos(a) * outerR, cy + sin(a) * outerR,
-                themePaint
-            )
-        }
-        themePaint.style = Paint.Style.FILL
+        // Dark contrast scrim so UI text & cards remain super readable
+        themePaint.color = Color.parseColor("#B5060609")
+        canvas.drawRect(0f, 0f, w, h, themePaint)
     }
 
     private fun drawCuteTheme(canvas: Canvas, w: Float, h: Float) {
