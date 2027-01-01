@@ -494,7 +494,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta24"
+            override fun getAppVersion(): String = "8.0.0-beta25"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
@@ -1131,7 +1131,8 @@ class MainActivity : AppCompatActivity() {
                     if (statsHudTv.visibility == View.VISIBLE) {
                         val res = if (stats.width > 0) "${stats.width}x${stats.height}" else "--"
                         val mbps = String.format("%.1f", stats.bitrateMbps)
-                        statsHudTv.text = "${stats.fps}fps • $res • ${mbps}Mbps • ${stats.rttMs}ms • loss:${stats.packetLoss} • ${stats.codec} • ${cfg.spoofDisplayLabel()}"
+                        val lossTag = if (stats.packetLoss > 0) "${stats.packetLoss}/s(${String.format("%.1f", stats.lossPercent)}%)" else "0/s"
+                        statsHudTv.text = "${stats.fps}fps • $res • ${mbps}Mbps • ${stats.rttMs}ms • loss:$lossTag • ${stats.codec} • ${cfg.spoofDisplayLabel()}"
                     }
                     panelRef?.updateLiveStats(stats)
                 }
@@ -3358,7 +3359,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta24"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta25"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {

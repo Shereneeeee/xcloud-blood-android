@@ -49,7 +49,9 @@ data class StreamStats(
     val bitrateMbps: Double = 0.0,
     val rttMs: Int = 0,
     val packetLoss: Int = 0,
-    val codec: String = "-"
+    val codec: String = "-",
+    val totalPacketLoss: Int = 0,
+    val lossPercent: Double = 0.0
 )
 
 interface StreamStateListener {
@@ -900,8 +902,8 @@ class XboxStreamClient(
 
     private fun mungeSdpOffer(rawSdp: String): String {
         val maxKbps = (streamSettings.maxBitrateMbps.coerceIn(8, 25)) * 1000
-        val startKbps = (maxKbps * 0.75).toInt().coerceAtLeast(6000)
-        val minKbps = (maxKbps * 0.35).toInt().coerceAtLeast(2500)
+        val startKbps = (maxKbps * 0.30).toInt().coerceIn(3000, 6000)
+        val minKbps = 1000
         val preferred = streamSettings.codec.lowercase()
 
         val lines = rawSdp.replace("\r\n", "\n").split("\n").toMutableList()
@@ -1183,6 +1185,8 @@ class XboxStreamClient(
 
     private var statsRunnable: Runnable? = null
     private var prevBytesReceived: Long = -1L
+    private var prevPacketsLost: Int = -1
+    private var prevPacketsReceived: Long = -1L
     private var prevStatsTsMs: Long = 0L
 
     fun setMuted(muted: Boolean) {
@@ -1298,6 +1302,7 @@ class XboxStreamClient(
                         var w = 0
                         var h = 0
                         var bytesRecv = 0L
+                        var packetsRecv = 0L
                         var packetsLost = 0
                         var rttMs = 0
                         var codecId = ""
@@ -1317,6 +1322,7 @@ class XboxStreamClient(
                                         w = (s.members["frameWidth"] as? Number)?.toInt() ?: w
                                         h = (s.members["frameHeight"] as? Number)?.toInt() ?: h
                                         bytesRecv = (s.members["bytesReceived"] as? Number)?.toLong() ?: bytesRecv
+                                        packetsRecv = (s.members["packetsReceived"] as? Number)?.toLong() ?: packetsRecv
                                         packetsLost = (s.members["packetsLost"] as? Number)?.toInt() ?: packetsLost
                                         codecId = s.members["codecId"]?.toString().orEmpty()
                                     }
@@ -1338,12 +1344,22 @@ class XboxStreamClient(
                             val deltaSec = (nowMs - prevStatsTsMs) / 1000.0
                             mbps = (deltaBytes * 8.0) / (deltaSec * 1_000_000.0)
                         }
+                        val lossDelta = if (prevPacketsLost >= 0 && packetsLost >= prevPacketsLost) {
+                            packetsLost - prevPacketsLost
+                        } else 0
+                        val recvDelta = if (prevPacketsReceived >= 0L && packetsRecv >= prevPacketsReceived) {
+                            packetsRecv - prevPacketsReceived
+                        } else 0L
+                        val totalDeltaPkts = recvDelta + lossDelta
+                        val lossPct = if (totalDeltaPkts > 0L) (lossDelta * 100.0) / totalDeltaPkts.toDouble() else 0.0
                         prevBytesReceived = bytesRecv
+                        prevPacketsLost = packetsLost
+                        prevPacketsReceived = packetsRecv
                         prevStatsTsMs = nowMs
                         val codecName = codecs[codecId] ?: "-"
                         mainHandler.post {
                             if (!stopped.get()) {
-                                listener.onStatsUpdated(StreamStats(fps, w, h, mbps, rttMs, packetsLost, codecName))
+                                listener.onStatsUpdated(StreamStats(fps, w, h, mbps, rttMs, lossDelta, codecName, packetsLost, lossPct))
                             }
                         }
                     }
@@ -1359,6 +1375,8 @@ class XboxStreamClient(
         statsRunnable?.let { mainHandler.removeCallbacks(it) }
         statsRunnable = null
         prevBytesReceived = -1L
+        prevPacketsLost = -1
+        prevPacketsReceived = -1L
         prevStatsTsMs = 0L
     }
 

@@ -159,7 +159,8 @@ class InStreamControlPanel(
         if (visibility == View.VISIBLE && activeTab == "stream") {
             val res = if (stats.width > 0) "${stats.width}x${stats.height}" else "--"
             val mbps = String.format("%.1f", stats.bitrateMbps)
-            liveStatsRowTv?.text = "FPS: ${stats.fps}   •   Resolusi: $res   •   Bitrate: $mbps Mbps   •   Ping: ${stats.rttMs} ms   •   Loss: ${stats.packetLoss}   •   Codec: ${stats.codec}"
+            val lossPct = String.format("%.1f", stats.lossPercent)
+            liveStatsRowTv?.text = "FPS: ${stats.fps}   •   Resolusi: $res   •   Bitrate: $mbps Mbps   •   Ping: ${stats.rttMs} ms   •   Loss: ${stats.packetLoss}/s (${lossPct}%) [tot:${stats.totalPacketLoss}]   •   Codec: ${stats.codec}"
         }
     }
 
