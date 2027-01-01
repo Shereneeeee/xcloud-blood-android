@@ -196,9 +196,7 @@ class NativeShellStage(
                         cfg.clockPreset, accent, java.util.Date(),
                         scale = 1.0f, dp = ::dp
                     )
-                    if (tickCount % 3 == 0) {
-                        MediaTrackMonitor.refreshFromSessions(context)
-                    }
+                    MediaTrackMonitor.refreshFromSessions(context)
                     tickCount++
                     ssHandler.postDelayed(this, 1000L)
                 }
@@ -1206,31 +1204,46 @@ class NativeShellStage(
             bottomMargin = dp(6)
         })
 
-        // Heavy manual pull-down at scrollY == 0 to deliberately open full-screen Screen Saver
+        // Strict manual pull-down: ONLY triggers if gesture STARTED at scrollY == 0 & pulled straight DOWN >= 175dp
         if (cfg.screenSaverEnabled) {
-            val triggerPx = dp(135).toFloat()
+            val triggerPx = dp(175).toFloat()
+            val deadzonePx = dp(36).toFloat()
             var pullStartY = 0f
+            var pullStartX = 0f
+            var startedAtTop = false
             var pullingDown = false
             var currentPull = 0f
             scroll.setOnTouchListener { _, ev ->
                 when (ev.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> {
+                        startedAtTop = (scroll.scrollY == 0)
                         pullStartY = ev.rawY
+                        pullStartX = ev.rawX
                         pullingDown = false
                         currentPull = 0f
                     }
                     android.view.MotionEvent.ACTION_MOVE -> {
-                        if (scroll.scrollY <= 0) {
+                        if (!startedAtTop || scroll.scrollY > 0) {
+                            if (pullingDown) {
+                                pullingDown = false
+                                currentPull = 0f
+                                pullHint.alpha = 0f
+                                pullHint.visibility = View.GONE
+                                contentContainer.translationY = 0f
+                            }
+                            startedAtTop = false
+                        } else {
                             val dy = ev.rawY - pullStartY
-                            if (dy > dp(22)) {
+                            val dx = kotlin.math.abs(ev.rawX - pullStartX)
+                            if (dy > deadzonePx && dy > dx * 1.6f) {
                                 pullingDown = true
                                 currentPull = dy
-                                val ratio = ((dy - dp(22)) / triggerPx).coerceIn(0f, 1f)
+                                val ratio = ((dy - deadzonePx) / triggerPx).coerceIn(0f, 1f)
                                 pullHint.visibility = View.VISIBLE
                                 pullHint.alpha = ratio
-                                pullHint.text = if (ratio >= 1f) "Lepas untuk buka Screen Saver" else "↓ Tarik lagi untuk Screen Saver"
-                                contentContainer.translationY = (dy - dp(22)) * 0.22f
-                            } else if (pullingDown) {
+                                pullHint.text = if (ratio >= 1f) "Lepas untuk buka Screen Saver" else "↓ Tarik lebih berat untuk Screen Saver"
+                                contentContainer.translationY = (dy - deadzonePx) * 0.16f
+                            } else if (pullingDown && dy <= deadzonePx) {
                                 currentPull = 0f
                                 pullHint.alpha = 0f
                                 pullHint.visibility = View.GONE
@@ -1240,18 +1253,20 @@ class NativeShellStage(
                     }
                     android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                         if (pullingDown) {
-                            val shouldOpen = (currentPull - dp(22)) >= triggerPx
+                            val shouldOpen = startedAtTop && scroll.scrollY == 0 && (currentPull - deadzonePx) >= triggerPx
                             pullHint.animate().alpha(0f).setDuration(150L).withEndAction {
                                 pullHint.visibility = View.GONE
                             }.start()
                             contentContainer.animate().translationY(0f).setDuration(180L).start()
                             pullingDown = false
+                            startedAtTop = false
                             currentPull = 0f
                             if (shouldOpen) {
                                 showScreenSaverOverlay()
                                 return@setOnTouchListener true
                             }
                         }
+                        startedAtTop = false
                     }
                 }
                 false
@@ -1986,6 +2001,82 @@ class NativeShellStage(
         }
 
         // Group 2: Spoof Engine (Tizen HQ Native)
+        // Group: Upscaling & Sharpening (GPU Shader seperti WebView)
+        col.addView(buildSectionCard("Upscaling & Sharpening Streaming (GPU Shader)") {
+            addView(TextView(context).apply {
+                text = "Mode Upscaling"
+                setTextColor(Color.parseColor("#FFD2E2F8"))
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, 0, 0, dp(6))
+            })
+            val uRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val uModes = listOf("off" to "Off", "balanced" to "Balanced", "crisp" to "Crisp", "ultra" to "Ultra")
+            for ((idxU, pair) in uModes.withIndex()) {
+                val (mid, mlabel) = pair
+                val act = curSet.upscaleMode.equals(mid, ignoreCase = true)
+                uRow.addView(TextView(context).apply {
+                    text = mlabel
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setTextColor(if (act) Color.WHITE else Color.parseColor("#FF9FB4D2"))
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    background = GradientDrawable().apply {
+                        setColor(if (act) accentClr else Color.parseColor("#22FFFFFF"))
+                        cornerRadius = dp(10).toFloat()
+                        setStroke(dp(1), Color.parseColor(if (act) "#88FFFFFF" else "#24FFFFFF"))
+                    }
+                    setOnClickListener {
+                        callbacks.updateStreamSettings(curSet.copy(upscaleMode = mid))
+                        renderActiveTab(animate = false)
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idxU > 0) leftMargin = dp(6)
+                })
+            }
+            addView(uRow, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) })
+
+            addView(TextView(context).apply {
+                text = "Sharpening (RCAS): ${curSet.sharpnessPercent}%"
+                setTextColor(Color.parseColor("#FFD2E2F8"))
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, 0, 0, dp(6))
+            })
+            val sRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val sVals = listOf(0, 25, 45, 70, 100)
+            for ((idxS, valPct) in sVals.withIndex()) {
+                val act = (curSet.sharpnessPercent == valPct)
+                sRow.addView(TextView(context).apply {
+                    text = "$valPct%"
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setTextColor(if (act) Color.WHITE else Color.parseColor("#FF9FB4D2"))
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    background = GradientDrawable().apply {
+                        setColor(if (act) accentClr else Color.parseColor("#22FFFFFF"))
+                        cornerRadius = dp(10).toFloat()
+                        setStroke(dp(1), Color.parseColor(if (act) "#88FFFFFF" else "#24FFFFFF"))
+                    }
+                    setOnClickListener {
+                        callbacks.updateStreamSettings(curSet.copy(sharpnessPercent = valPct))
+                        renderActiveTab(animate = false)
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idxS > 0) leftMargin = dp(5)
+                })
+            }
+            addView(sRow, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        })
+
         col.addView(buildSectionCard("Spoof Perangkat & Kualitas Native (Aktif Langsung)") {
             addChipRow(
                 this,

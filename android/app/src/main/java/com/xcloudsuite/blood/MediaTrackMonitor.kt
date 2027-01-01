@@ -88,8 +88,17 @@ object MediaTrackMonitor {
     private fun isAudioPlaying(context: Context?): Boolean {
         if (context == null) return false
         return try {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            am?.isMusicActive == true
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            if (am.isMusicActive) return true
+            if (Build.VERSION.SDK_INT >= 26) {
+                am.activePlaybackConfigurations.any { cfg ->
+                    val usage = cfg.audioAttributes?.usage
+                    usage == android.media.AudioAttributes.USAGE_MEDIA ||
+                        usage == android.media.AudioAttributes.USAGE_GAME
+                }
+            } else {
+                false
+            }
         } catch (_: Exception) {
             false
         }
@@ -110,6 +119,11 @@ object MediaTrackMonitor {
             addAction("fm.last.android.metachanged")
             addAction("com.amazon.mp3.metachanged")
             addAction("com.apple.android.music.playbackstatechanged")
+            addAction("com.maxmpz.audioplayer.TRACK_CHANGED")
+            addAction("com.maxmpz.audioplayer.STATUS_CHANGED")
+            addAction("in.krosbits.musicolet.metachanged")
+            addAction("com.piyush.music.metachanged")
+            addAction("com.sonyericsson.music.metachanged")
         }
         try {
             if (Build.VERSION.SDK_INT >= 33) {
@@ -152,7 +166,7 @@ object MediaTrackMonitor {
         ensureReceiver(context)
         val active = isAudioPlaying(context)
         if (active && !currentTrack.hasTrack()) {
-            publishTrack(ActiveTrackInfo(title = "Musik sedang diputar", artist = "Audio aktif di perangkat", isPlaying = true))
+            publishTrack(ActiveTrackInfo(title = "Musik sedang diputar", artist = "Audio perangkat aktif", isPlaying = true))
         } else if (!active && currentTrack.title == "Musik sedang diputar") {
             publishTrack(ActiveTrackInfo())
         } else if (currentTrack.hasTrack() && currentTrack.isPlaying != active) {

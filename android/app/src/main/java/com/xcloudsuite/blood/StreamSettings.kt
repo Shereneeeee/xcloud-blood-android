@@ -25,6 +25,8 @@ data class StreamSettings(
     val hapticEnabled: Boolean = true,
     val audioMuted: Boolean = false,
     val colorPreset: String = "normal",
+    val upscaleMode: String = "balanced",
+    val sharpnessPercent: Int = 40,
     val dynamicAnalog: Boolean = false,
     val touchLayoutJson: String = ""
 ) {
@@ -200,6 +202,8 @@ data class StreamSettings(
         private const val KEY_TOUCH_LAYOUT = "stream_touch_layout_json"
         private const val KEY_SERVER_HOST = "stream_server_host_override"
         private const val KEY_APP_THEME = "app_theme_mode"
+        private const val KEY_UPSCALE = "stream_upscale_mode"
+        private const val KEY_SHARP = "stream_sharpness_pct"
 
         fun load(context: Context, prefsName: String): StreamSettings {
             val sp = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
@@ -220,6 +224,8 @@ data class StreamSettings(
                 hapticEnabled = sp.getBoolean(KEY_HAPTIC, true),
                 audioMuted = sp.getBoolean(KEY_MUTE, false),
                 colorPreset = sp.getString(KEY_COLOR, "normal") ?: "normal",
+                upscaleMode = sp.getString(KEY_UPSCALE, "balanced") ?: "balanced",
+                sharpnessPercent = sp.getInt(KEY_SHARP, 40).coerceIn(0, 100),
                 dynamicAnalog = sp.getBoolean(KEY_DYN_ANALOG, false),
                 touchLayoutJson = sp.getString(KEY_TOUCH_LAYOUT, "") ?: ""
             )
@@ -243,6 +249,8 @@ data class StreamSettings(
                 putBoolean(KEY_HAPTIC, s.hapticEnabled)
                 putBoolean(KEY_MUTE, s.audioMuted)
                 putString(KEY_COLOR, s.colorPreset)
+                putString(KEY_UPSCALE, s.upscaleMode)
+                putInt(KEY_SHARP, s.sharpnessPercent.coerceIn(0, 100))
                 putBoolean(KEY_DYN_ANALOG, s.dynamicAnalog)
                 putString(KEY_TOUCH_LAYOUT, s.touchLayoutJson)
             }.apply()

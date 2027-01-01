@@ -239,6 +239,7 @@ class XboxStreamClient(
         factory = f
 
         try {
+            StreamEnhanceGlDrawer.applySettings(settings.upscaleMode, settings.sharpnessPercent)
             renderer.init(egl.eglBaseContext, object : RendererCommon.RendererEvents {
                 override fun onFirstFrameRendered() {
                     if (firstFrameSeen.compareAndSet(false, true)) {
@@ -250,7 +251,7 @@ class XboxStreamClient(
                 override fun onFrameResolutionChanged(videoWidth: Int, videoHeight: Int, rotation: Int) {
                     AppLogger.i(tag, "Video resolution: ${videoWidth}x${videoHeight} rot=$rotation")
                 }
-            })
+            }, org.webrtc.EglBase.CONFIG_PLAIN, StreamEnhanceGlDrawer())
             renderer.setEnableHardwareScaler(true)
             renderer.setMirror(false)
         } catch (e: Exception) {

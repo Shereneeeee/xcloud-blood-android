@@ -829,7 +829,7 @@ class CustomThemeStudio(
             if (w <= 1f || h <= 1f) return
             renderer.drawParticlesList(canvas, w, h, cfg.particlePresets, t, accent)
             renderer.drawEffectsList(canvas, w, h, cfg.effectPresets, t, accent)
-            postInvalidateDelayed(33L)
+            postInvalidateDelayed(45L)
         }
     }
 }

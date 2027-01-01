@@ -559,13 +559,14 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta36"
+            override fun getAppVersion(): String = "8.0.0-beta37"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
                 webView.settings.userAgentString = settings.userAgent(activeClientBuild)
                 val cfg = CustomThemeConfig.load(this@MainActivity)
                 fluidBgView.setCustomThemeConfig(cfg)
+                StreamEnhanceGlDrawer.applySettings(settings.upscaleMode, settings.sharpnessPercent)
                 fluidBgView.setThemeMode(settings.appTheme)
                 refreshCustomThemeBackground(settings.appTheme, cfg)
             }
@@ -3512,7 +3513,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta36"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta37"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -3936,7 +3937,7 @@ class FluidAuroraView(context: Context) : View(context) {
         if (running) return
         running = true
         lastFrameMs = SystemClock.uptimeMillis()
-        postInvalidateOnAnimation()
+        postInvalidateDelayed(33L)
     }
 
     fun stop() {
@@ -4133,7 +4134,7 @@ class FluidAuroraView(context: Context) : View(context) {
         }
 
         if (running) {
-            postInvalidateOnAnimation()
+            postInvalidateDelayed(33L)
         }
     }
 
