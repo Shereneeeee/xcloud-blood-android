@@ -75,6 +75,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var profileGateOverlay: FrameLayout
     private lateinit var profileIntroOverlay: FrameLayout
     private lateinit var fluidBgView: FluidAuroraView
+    private lateinit var authManager: XboxAuthManager
+    private lateinit var catalogClient: XboxCatalogClient
+    private lateinit var nativeShell: NativeShellStage
+    private lateinit var homePillBtn: TextView
+    private var inOAuthLoginMode = false
     private lateinit var activeProfileId: String
     private lateinit var activeProfileName: String
     private lateinit var activeProfileColor: String
@@ -169,6 +174,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Isolasi data Chromium penuh per profil (harus dipanggil SEBELUM WebView pertama kali dibuat!)
         loadActiveProfileMeta()
+        authManager = XboxAuthManager(this, activeProfileId)
+        catalogClient = XboxCatalogClient(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 WebView.setDataDirectorySuffix(activeProfileId.replace(Regex("[^a-zA-Z0-9_]"), "_"))
@@ -229,6 +236,14 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                if (url != null && inOAuthLoginMode && url.contains("access_token=")) {
+                    val tok = authManager.extractAccessTokenFromUrl(url)
+                    if (!tok.isNullOrBlank()) {
+                        inOAuthLoginMode = false
+                        handleOAuthTokenCaptured(tok)
+                        return
+                    }
+                }
                 view?.tag = null
                 updateCookieButtonState(url)
                 if (view != null && url != null && url.contains("xbox.com")) {
@@ -288,6 +303,120 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        // Tombol ringkas kembali ke Native Home saat sedang berada di WebView Stream / Login
+        homePillBtn = TextView(this).apply {
+            text = "‹ Home"
+            setTextColor(Color.WHITE)
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#B00A1324"))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+            }
+            visibility = View.GONE
+            setOnClickListener {
+                inOAuthLoginMode = false
+                showNativeHomeShell(withBurst = false)
+            }
+        }
+        val homeLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END
+        ).apply {
+            topMargin = dp(12)
+            rightMargin = dp(14)
+        }
+        root.addView(homePillBtn, homeLp)
+
+        // Native XStreaming-style 4-tab console stage (Beranda, Library, Settings, Profile)
+        nativeShell = NativeShellStage(this, catalogClient, object : NativeShellCallbacks {
+            override fun onLaunchGame(game: XCloudGameItem) {
+                launchGameInStreamStage(game)
+            }
+            override fun onOpenWebLogin() {
+                openOAuthLoginWebView()
+            }
+            override fun onOpenCookieEditor() {
+                showCookieEditorDialog()
+            }
+            override fun onOpenProfileGate() {
+                nativeShell.hide()
+                homePillBtn.visibility = View.GONE
+                showNetflixProfileGate(allowClose = true)
+            }
+            override fun onOpenManageActiveProfile() {
+                nativeShell.hide()
+                manageProfilesMode = false
+                showNetflixProfileGate(allowClose = true)
+                showEditProfileDialog(activeProfileId, activeProfileName, activeProfileAvatarPath, true, true)
+            }
+            override fun onSignOutXbox() {
+                authManager.clearAuth()
+                try { CookieManager.getInstance().removeAllCookies(null) } catch (_: Exception) {}
+                Toast.makeText(this@MainActivity, "Akun Xbox dikeluarkan", Toast.LENGTH_SHORT).show()
+                nativeShell.refreshCurrentTab()
+            }
+            override fun onRefreshCatalog() {
+                Toast.makeText(this@MainActivity, "Memperbarui katalog xCloud...", Toast.LENGTH_SHORT).show()
+                thread {
+                    val fresh = catalogClient.fetchLiveCatalog()
+                    runOnUiThread {
+                        nativeShell.updateCatalog(fresh)
+                        Toast.makeText(this@MainActivity, "Katalog diperbarui (${fresh.size} game)", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            override fun onSelectRegion(regionName: String, ipValue: String) {
+                getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE)
+                    .edit().putString(keyRegionIp, ipValue).commit()
+                Toast.makeText(this@MainActivity, "Region diset: $regionName", Toast.LENGTH_SHORT).show()
+            }
+            override fun onSelectUaMode(mode: String) {
+                getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE)
+                    .edit().putString(keyUaMode, mode).commit()
+                webView.settings.userAgentString = resolveUserAgent(mode)
+                Toast.makeText(this@MainActivity, "User-Agent: ${if (mode == "edge") "Edge Desktop" else "Tizen 7.0 1080p HQ"}", Toast.LENGTH_SHORT).show()
+            }
+            override fun onOpenFullWebView() {
+                inOAuthLoginMode = false
+                nativeShell.hide()
+                fluidBgView.stop()
+                fluidBgView.visibility = View.GONE
+                homePillBtn.visibility = View.VISIBLE
+                if (!hasLoadedXbox) {
+                    hasLoadedXbox = true
+                    loadXboxWithSavedRegion()
+                }
+            }
+            override fun buildAvatarView(name: String, colorHex: String, avatarPath: String, sizeDp: Int, isCurrent: Boolean): FrameLayout =
+                buildProfileAvatarView(name, colorHex, avatarPath, sizeDp, isCurrent)
+            override fun getProfileMeta(): Triple<String, String, String> =
+                Triple(activeProfileName, activeProfileColor, activeProfileAvatarPath)
+            override fun getProfileBuild(): String = activeClientBuild
+            override fun getSavedRegionIp(): String =
+                getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).getString(keyRegionIp, "").orEmpty()
+            override fun getSavedUaMode(): String = this@MainActivity.getSavedUaMode()
+            override fun getAuthState(): XboxAuthState = authManager.loadState()
+            override fun getRecentGameIds(): List<String> = emptyList()
+            override fun getAppVersion(): String = "8.0.0-alpha1"
+        })
+        root.addView(
+            nativeShell.rootView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        // Fetch live catalog in background
+        thread {
+            val fresh = catalogClient.fetchLiveCatalog()
+            runOnUiThread { nativeShell.updateCatalog(fresh) }
+        }
+
         // Layar penuh pemilihan profil gaya Netflix ("Siapa yang bermain?")
         profileGateOverlay = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -329,6 +458,80 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showNativeHomeShell(withBurst: Boolean = true) {
+        val accentColor = try { Color.parseColor(activeProfileColor) } catch (_: Exception) { Color.parseColor("#3B82F6") }
+        profileGateOverlay.visibility = View.GONE
+        profileIntroOverlay.visibility = View.GONE
+        homePillBtn.visibility = View.GONE
+        cookieBtn.visibility = View.GONE
+
+        fluidBgView.alpha = 1f
+        fluidBgView.visibility = View.VISIBLE
+        fluidBgView.start()
+
+        if (withBurst) {
+            fluidBgView.triggerBurstToParticles(accentColor)
+        } else {
+            fluidBgView.setStage(FluidAuroraView.STAGE_PARTICLES, accentColor)
+        }
+        nativeShell.show("beranda")
+    }
+
+    private fun openOAuthLoginWebView() {
+        inOAuthLoginMode = true
+        nativeShell.hide()
+        fluidBgView.stop()
+        fluidBgView.visibility = View.GONE
+        homePillBtn.visibility = View.VISIBLE
+        cookieBtn.visibility = View.VISIBLE
+        Toast.makeText(this, "Silakan login akun Microsoft Xbox...", Toast.LENGTH_SHORT).show()
+        webView.loadUrl(XboxAuthManager.buildOAuthLoginUrl())
+    }
+
+    private fun handleOAuthTokenCaptured(accessToken: String) {
+        Toast.makeText(this, "Token OAuth tertangkap! Menukar token GSSV...", Toast.LENGTH_SHORT).show()
+        val ip = getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).getString(keyRegionIp, "").orEmpty()
+        thread {
+            val st = authManager.exchangeOAuthTokenForGssv(accessToken, ip)
+            runOnUiThread {
+                if (st.signedIn) {
+                    Toast.makeText(this, "Login Native berhasil: ${st.gamertag} (${st.offeringId})", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(this, st.statusText, Toast.LENGTH_LONG).show()
+                }
+                showNativeHomeShell(withBurst = true)
+            }
+        }
+    }
+
+    private fun launchGameInStreamStage(game: XCloudGameItem) {
+        inOAuthLoginMode = false
+        nativeShell.hide()
+        homePillBtn.visibility = View.VISIBLE
+        hasLoadedXbox = true
+
+        val accent = try { Color.parseColor(game.accentHex) } catch (_: Exception) { Color.parseColor("#3B82F6") }
+        fluidBgView.alpha = 1f
+        fluidBgView.visibility = View.VISIBLE
+        fluidBgView.setStage(FluidAuroraView.STAGE_LOADING, accent)
+        fluidBgView.start()
+
+        val ip = getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).getString(keyRegionIp, "").orEmpty()
+        val headers = mutableMapOf<String, String>()
+        if (ip.isNotBlank()) headers["X-Forwarded-For"] = ip
+        if (headers.isNotEmpty()) webView.loadUrl(game.launchUrl, headers) else webView.loadUrl(game.launchUrl)
+
+        Toast.makeText(this, "Meluncurkan ${game.title}...", Toast.LENGTH_SHORT).show()
+        // Sembunyikan fluid veil setelah WebView mulai memuat stream (Tahap 2 akan diganti SurfaceViewRenderer WebRTC native)
+        profileIntroOverlay.postDelayed({
+            fluidBgView.animate().alpha(0f).setDuration(420L).withEndAction {
+                fluidBgView.stop()
+                fluidBgView.visibility = View.GONE
+                fluidBgView.alpha = 1f
+            }.start()
+        }, 1600L)
+    }
+
     private fun enterXboxNow(playIntro: Boolean = true) {
         profileGateOverlay.visibility = View.GONE
         if (!hasLoadedXbox) {
@@ -338,8 +541,7 @@ class MainActivity : AppCompatActivity() {
         if (playIntro) {
             playFuturisticProfileIntro()
         } else {
-            fluidBgView.stop()
-            fluidBgView.visibility = View.GONE
+            showNativeHomeShell(withBurst = true)
         }
     }
 
@@ -684,22 +886,14 @@ class MainActivity : AppCompatActivity() {
                 .start()
         }, 2250L)
 
-        // Keluar halus bersama fluid background langsung ke xCloud (4450ms -> 4950ms)
+        // Setelah sapaan selesai: LEDAKKAN aurora menjadi live particle field & tampilkan Native Home Stage!
         profileIntroOverlay.postDelayed({
-            fluidBgView.animate()
-                .alpha(0f)
-                .setDuration(500L)
-                .setInterpolator(decel)
-                .withEndAction {
-                    fluidBgView.stop()
-                    fluidBgView.visibility = View.GONE
-                    fluidBgView.alpha = 1f
-                }
-                .start()
+            fluidBgView.triggerBurstToParticles(accentColor)
+            nativeShell.show("beranda")
 
             profileIntroOverlay.animate()
                 .alpha(0f)
-                .setDuration(500L)
+                .setDuration(460L)
                 .setInterpolator(decel)
                 .withEndAction {
                     profileIntroOverlay.visibility = View.GONE
@@ -708,7 +902,7 @@ class MainActivity : AppCompatActivity() {
                     profileIntroOverlay.alpha = 1f
                 }
                 .start()
-        }, 4450L)
+        }, 4350L)
     }
 
     private fun switchToProfileAndRestart(profileId: String, accentHex: String? = null) {
@@ -1328,8 +1522,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     manageProfilesMode = false
                     profileGateOverlay.visibility = View.GONE
-                    fluidBgView.stop()
-                    fluidBgView.visibility = View.GONE
+                    showNativeHomeShell(withBurst = false)
                 }
             }
             btnRow.addView(btnClose, LinearLayout.LayoutParams(
@@ -2315,7 +2508,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "7.5.4"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-alpha1"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -2346,7 +2539,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.4")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-alpha1")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -2356,7 +2549,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.4")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-alpha1")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {
@@ -2401,6 +2594,8 @@ class FluidAuroraView(context: Context) : View(context) {
         const val STAGE_LOADING = 1
         const val STAGE_WELCOME = 2
         const val STAGE_DELETE = 3
+        const val STAGE_BURST = 4
+        const val STAGE_PARTICLES = 5
     }
 
     private var running = false
@@ -2432,6 +2627,47 @@ class FluidAuroraView(context: Context) : View(context) {
     private val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ribbonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val ribbonPath = Path()
+    private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var burstProgress = 1f
+    private var burstActive = false
+    private var burstAccent = Color.parseColor("#60A5FA")
+    private var particleAlpha = 0f
+    private var targetParticleAlpha = 0f
+    private val pCount = 42
+    private val pX = FloatArray(pCount)
+    private val pY = FloatArray(pCount)
+    private val pVX = FloatArray(pCount)
+    private val pVY = FloatArray(pCount)
+    private val pSize = FloatArray(pCount)
+    private val pPhase = FloatArray(pCount)
+    private var particlesInited = false
+
+    private fun initParticles() {
+        var seed = 1337
+        fun nextF(): Float {
+            seed = (seed * 1103515245 + 12345) and 0x7fffffff
+            return (seed % 10000) / 10000f
+        }
+        for (i in 0 until pCount) {
+            pX[i] = nextF()
+            pY[i] = nextF()
+            pVX[i] = (nextF() - 0.5f) * 0.018f
+            pVY[i] = -0.008f - nextF() * 0.022f
+            pSize[i] = 1.4f + nextF() * 3.0f
+            pPhase[i] = nextF() * 6.28f
+        }
+        particlesInited = true
+    }
+
+    fun triggerBurstToParticles(accentColor: Int) {
+        if (!particlesInited) initParticles()
+        burstAccent = accentColor
+        burstProgress = 0f
+        burstActive = true
+        targetParticleAlpha = 1f
+        setStage(STAGE_PARTICLES, accentColor)
+        start()
+    }
 
     fun setStage(stage: Int, accentColor: Int) {
         val aR = Color.red(accentColor).toFloat()
@@ -2440,6 +2676,7 @@ class FluidAuroraView(context: Context) : View(context) {
 
         when (stage) {
             STAGE_PICKER -> {
+                targetParticleAlpha = 0f
                 tgtSpeed = 0.42f
                 tgtAmp = 0.10f
                 tgtLum = 0.78f
@@ -2449,6 +2686,7 @@ class FluidAuroraView(context: Context) : View(context) {
                 tgtC3R = 148f; tgtC3G = 184f; tgtC3B = 235f
             }
             STAGE_LOADING -> {
+                targetParticleAlpha = 0f
                 tgtSpeed = 0.92f
                 tgtAmp = 0.15f
                 tgtLum = 0.96f
@@ -2462,6 +2700,7 @@ class FluidAuroraView(context: Context) : View(context) {
                 tgtC3R = 186f; tgtC3G = 214f; tgtC3B = 255f
             }
             STAGE_DELETE -> {
+                targetParticleAlpha = 0f
                 tgtSpeed = 1.15f
                 tgtAmp = 0.16f
                 tgtLum = 0.92f
@@ -2470,7 +2709,22 @@ class FluidAuroraView(context: Context) : View(context) {
                 tgtC2R = 190f; tgtC2G = 56f; tgtC2B = 82f
                 tgtC3R = 148f; tgtC3G = 163f; tgtC3B = 184f
             }
+            STAGE_PARTICLES, STAGE_BURST -> {
+                targetParticleAlpha = 1f
+                tgtSpeed = 0.28f
+                tgtAmp = 0.06f
+                tgtLum = 0.56f
+                tgtTopR = (8f + aR * 0.06f).coerceIn(0f, 34f)
+                tgtTopG = (16f + aG * 0.06f).coerceIn(0f, 44f)
+                tgtTopB = (34f + aB * 0.08f).coerceIn(0f, 68f)
+                tgtC1R = (aR * 0.5f + 59f * 0.5f)
+                tgtC1G = (aG * 0.5f + 130f * 0.5f)
+                tgtC1B = (aB * 0.5f + 246f * 0.5f)
+                tgtC2R = 96f; tgtC2G = 165f; tgtC2B = 250f
+                tgtC3R = 186f; tgtC3G = 214f; tgtC3B = 255f
+            }
             else -> { // STAGE_WELCOME
+                targetParticleAlpha = 0f
                 tgtSpeed = 0.52f
                 tgtAmp = 0.12f
                 tgtLum = 1.12f
@@ -2588,6 +2842,52 @@ class FluidAuroraView(context: Context) : View(context) {
         drawFluidRibbon(canvas, w, h, 0.56f, 0.0f, 1.0f, curC1R, curC1G, curC1B, (46 * curLum).toInt().coerceIn(0, 80))
         drawFluidRibbon(canvas, w, h, 0.64f, 1.9f, 1.25f, curC2R, curC2G, curC2B, (36 * curLum).toInt().coerceIn(0, 68))
         drawFluidRibbon(canvas, w, h, 0.72f, 3.6f, 0.85f, curC3R, curC3G, curC3B, (28 * curLum).toInt().coerceIn(0, 56))
+
+        // 4. Radial Aurora Burst Shockwave (saat selesai memilih profil)
+        if (burstActive) {
+            burstProgress += dt * 1.45f
+            if (burstProgress >= 1f) {
+                burstProgress = 1f
+                burstActive = false
+            }
+            val bEase = 1f - (1f - burstProgress) * (1f - burstProgress)
+            val maxR = kotlin.math.max(w, h) * 0.72f
+            val curR = maxR * (0.08f + 0.92f * bEase)
+            val bAlpha = ((1f - burstProgress) * 145f).toInt().coerceIn(0, 160)
+            blobPaint.shader = RadialGradient(
+                w * 0.5f, h * 0.5f, curR.coerceAtLeast(1f),
+                intArrayOf(
+                    Color.argb((bAlpha * 0.45f).toInt(), 255, 255, 255),
+                    Color.argb(bAlpha, Color.red(burstAccent), Color.green(burstAccent), Color.blue(burstAccent)),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0.0f, 0.58f, 1.0f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(w * 0.5f, h * 0.5f, curR, blobPaint)
+        }
+
+        // 5. Live micro-particle field (mengalir lembut di seluruh UI Native Home/Library/Settings/Profile)
+        particleAlpha = lerp(particleAlpha, targetParticleAlpha, (dt * 2.5f).coerceIn(0f, 1f))
+        if (particleAlpha > 0.02f) {
+            if (!particlesInited) initParticles()
+            val density = resources.displayMetrics.density
+            for (i in 0 until pCount) {
+                pX[i] = (pX[i] + pVX[i] * dt + 1f) % 1f
+                pY[i] = (pY[i] + pVY[i] * dt + 1f) % 1f
+                val twinkle = 0.55f + 0.45f * sin(phase * 3.5f + pPhase[i])
+                val a = (particleAlpha * twinkle * 115f).toInt().coerceIn(0, 140)
+                val cx = pX[i] * w
+                val cy = pY[i] * h
+                val r = pSize[i] * density * (if (burstActive) (1f + (1f - burstProgress) * 0.9f) else 1f)
+                if (i % 3 == 0) {
+                    particlePaint.color = Color.argb(a, curC1R.toInt().coerceIn(0, 255), curC1G.toInt().coerceIn(0, 255), curC1B.toInt().coerceIn(0, 255))
+                } else {
+                    particlePaint.color = Color.argb(a, 220, 234, 255)
+                }
+                canvas.drawCircle(cx, cy, r, particlePaint)
+            }
+        }
 
         if (running) {
             postInvalidateOnAnimation()
