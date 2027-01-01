@@ -11,6 +11,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.media.AudioManager
 import kotlin.math.sin
 import kotlin.math.cos
 import android.os.SystemClock
@@ -214,6 +215,7 @@ class MainActivity : AppCompatActivity() {
 
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        volumeControlStream = AudioManager.STREAM_MUSIC
         // Lock preferred display mode & refresh rate to 60 Hz for smooth 60 FPS xCloud frame pacing
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             try {
@@ -479,7 +481,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta17"
+            override fun getAppVersion(): String = "8.0.0-beta18"
         })
         root.addView(
             nativeShell.rootView,
@@ -744,7 +746,7 @@ class MainActivity : AppCompatActivity() {
 
         val renderer = SurfaceViewRenderer(this).apply {
             setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-            setEnableHardwareScaler(true)
+            setEnableHardwareScaler(false)
             setOnClickListener {
                 val show = nativeStreamHud.visibility != View.VISIBLE
                 nativeStreamHud.visibility = if (show) View.VISIBLE else View.GONE
@@ -755,8 +757,8 @@ class MainActivity : AppCompatActivity() {
         nativeStreamSurfaceContainer.addView(
             renderer,
             FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             )
         )
@@ -789,6 +791,48 @@ class MainActivity : AppCompatActivity() {
             }
         })
         activeStreamClient = client
+        val quickPad = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.argb(145, 16, 18, 24))
+                setStroke(1, Color.argb(70, 255, 255, 255))
+            }
+            fun mkBtn(label: String, tint: Int, onClick: () -> Unit): TextView = TextView(this@MainActivity).apply {
+                text = label
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                minWidth = dp(38)
+                height = dp(34)
+                setPadding(dp(10), 0, dp(10), 0)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(14).toFloat()
+                    setColor(tint)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    dp(34)
+                ).apply { setMargins(dp(3), 0, dp(3), 0) }
+                setOnClickListener { onClick() }
+            }
+            addView(mkBtn("A", Color.argb(210, 16, 124, 16)) { client.sendQuickButtonPress(1 shl 3) })
+            addView(mkBtn("B", Color.argb(210, 185, 38, 45)) { client.sendQuickButtonPress(1 shl 4) })
+            addView(mkBtn("MENU", Color.argb(190, 58, 66, 82)) { client.sendQuickButtonPress(1 shl 1) })
+            addView(mkBtn("SYNC", Color.argb(190, 38, 92, 170)) { client.requestKeyframe() })
+        }
+        nativeStreamSurfaceContainer.addView(
+            quickPad,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.END
+            ).apply { setMargins(dp(16), dp(16), dp(16), dp(16)) }
+        )
         client.start(game.id, preferF2p = isF2p, gameTitle = game.title)
     }
 
@@ -2834,7 +2878,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta17"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta18"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -2865,7 +2909,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta17")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta18")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -2875,7 +2919,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta17")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta18")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {

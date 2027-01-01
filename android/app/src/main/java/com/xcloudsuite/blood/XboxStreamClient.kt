@@ -1,7 +1,9 @@
 package com.xcloudsuite.blood
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
+import org.webrtc.audio.JavaAudioDeviceModule
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -78,11 +80,23 @@ object WebRtcEngine {
         val egl = existingEgl ?: EglBase.create().also { eglBase = it }
         val decoderFactory = DefaultVideoDecoderFactory(egl.eglBaseContext)
         val encoderFactory = DefaultVideoEncoderFactory(egl.eglBaseContext, true, true)
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+            .build()
+        val audioDeviceModule = JavaAudioDeviceModule.builder(appCtx)
+            .setAudioAttributes(audioAttrs)
+            .setUseHardwareAcousticEchoCanceler(false)
+            .setUseHardwareNoiseSuppressor(false)
+            .setUseStereoOutput(true)
+            .createAudioDeviceModule()
         val f = existingFactory ?: PeerConnectionFactory.builder()
+            .setAudioDeviceModule(audioDeviceModule)
             .setVideoDecoderFactory(decoderFactory)
             .setVideoEncoderFactory(encoderFactory)
             .createPeerConnectionFactory()
             .also { factory = it }
+        audioDeviceModule.release()
         AppLogger.i("WebRtcEngine", "Singleton PeerConnectionFactory ready")
         return egl to f
     }
@@ -1093,8 +1107,25 @@ class XboxStreamClient(
     }
 
     private var gamepadHeartbeatRunnable: Runnable? = null
+    @Volatile private var activeButtonsMask: Int = 0
 
-    private fun buildNeutralGamepadReport(): ByteBuffer {
+    fun sendQuickButtonPress(buttonBit: Int) {
+        if (stopped.get() || inputChannel?.state() != DataChannel.State.OPEN) return
+        activeButtonsMask = activeButtonsMask or buttonBit
+        try {
+            inputChannel?.send(DataChannel.Buffer(buildGamepadReport(activeButtonsMask), true))
+        } catch (_: Exception) {}
+        mainHandler.postDelayed({
+            activeButtonsMask = activeButtonsMask and buttonBit.inv()
+            if (!stopped.get() && inputChannel?.state() == DataChannel.State.OPEN) {
+                try {
+                    inputChannel?.send(DataChannel.Buffer(buildGamepadReport(activeButtonsMask), true))
+                } catch (_: Exception) {}
+            }
+        }, 120L)
+    }
+
+    private fun buildGamepadReport(buttonsMask: Int): ByteBuffer {
         // 14-byte LE header + 1B count + 23B gamepad frame = 38 bytes (Veyra-NRVideo spec)
         val buf = ByteBuffer.allocate(38).order(ByteOrder.LITTLE_ENDIAN)
         buf.putShort(2.toShort()) // ReportGamepad
@@ -1102,7 +1133,7 @@ class XboxStreamClient(
         buf.putDouble(SystemClock.elapsedRealtime().toDouble())
         buf.put(1.toByte())       // gamepad count = 1
         buf.put(0.toByte())       // gamepad index = 0
-        buf.putShort(0.toShort()) // buttons = 0
+        buf.putShort(buttonsMask.toShort()) // buttons bitmask
         buf.putShort(0.toShort()) // left stick X
         buf.putShort(0.toShort()) // left stick Y
         buf.putShort(0.toShort()) // right stick X
@@ -1125,7 +1156,7 @@ class XboxStreamClient(
             override fun run() {
                 if (stopped.get() || inputChannel?.state() != DataChannel.State.OPEN) return
                 try {
-                    inputChannel?.send(DataChannel.Buffer(buildNeutralGamepadReport(), true))
+                    inputChannel?.send(DataChannel.Buffer(buildGamepadReport(activeButtonsMask), true))
                 } catch (_: Exception) {}
                 mainHandler.postDelayed(this, 100L)
             }
