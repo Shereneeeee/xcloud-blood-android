@@ -370,7 +370,7 @@ class NativeShellStage(
                 }
                 if (hits.isEmpty()) {
                     railsCol.addView(TextView(context).apply {
-                        text = "Tidak ada game yang cocok dengan "$query""
+                        text = "Tidak ada game yang cocok dengan \"$query\""
                         setTextColor(Color.parseColor("#FF9FB4D2"))
                         textSize = 12.5f
                         setPadding(dp(4), dp(18), dp(4), dp(18))
