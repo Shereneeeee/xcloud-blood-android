@@ -239,7 +239,7 @@ class XboxStreamClient(
         factory = f
 
         try {
-            StreamEnhanceGlDrawer.applySettings(settings.upscaleMode, settings.sharpnessPercent)
+            StreamEnhanceGlDrawer.applySettings(streamSettings.upscaleMode, streamSettings.sharpnessPercent)
             renderer.init(egl.eglBaseContext, object : RendererCommon.RendererEvents {
                 override fun onFirstFrameRendered() {
                     if (firstFrameSeen.compareAndSet(false, true)) {
