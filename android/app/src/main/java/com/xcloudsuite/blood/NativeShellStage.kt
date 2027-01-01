@@ -75,12 +75,290 @@ class NativeShellStage(
     private var ssTrackListener: ((ActiveTrackInfo) -> Unit)? = null
     private var ssLastTrackKey: String = ""
     private var topChromeBar: View? = null
+    private var screenSaverOverlay: FrameLayout? = null
 
     private fun stopScreenSaverHooks() {
         ssTicker?.let { ssHandler.removeCallbacks(it) }
         ssTicker = null
         ssTrackListener?.let { MediaTrackMonitor.removeListener(it) }
         ssTrackListener = null
+    }
+
+    fun hideScreenSaver(animate: Boolean = true) {
+        stopScreenSaverHooks()
+        val ov = screenSaverOverlay ?: return
+        if (ov.visibility != View.VISIBLE) return
+        if (animate) {
+            ov.animate().alpha(0f).translationY(-dp(28).toFloat()).setDuration(240L).withEndAction {
+                ov.visibility = View.GONE
+                ov.alpha = 1f
+                ov.translationY = 0f
+            }.start()
+        } else {
+            ov.visibility = View.GONE
+            ov.alpha = 1f
+            ov.translationY = 0f
+        }
+    }
+
+    fun showScreenSaverOverlay() {
+        val cfg = CustomThemeConfig.load(context)
+        if (!cfg.screenSaverEnabled) return
+        val ov = screenSaverOverlay ?: return
+        stopScreenSaverHooks()
+        ov.removeAllViews()
+        ov.isClickable = true
+        ov.isFocusable = true
+
+        val accent = accentColorInt()
+        val auth = callbacks.getAuthState()
+        val (pName, pColor, pAvatar) = callbacks.getProfileMeta()
+        val userDisplay = if (auth.signedIn && auth.gamertag.isNotBlank()) auth.gamertag else pName
+
+        val ssWidgetCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = CustomThemeConfig.contentGravityForPosition(cfg.positionPreset)
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+
+        if (cfg.showUser) {
+            val uRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(5), dp(14), dp(5))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#66091224"))
+                    cornerRadius = dp(999).toFloat()
+                    setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+                }
+            }
+            val avView = callbacks.buildAvatarView(pName, pColor, pAvatar, 26, true).apply {
+                clipChildren = true
+                clipToPadding = true
+            }
+            uRow.addView(avView, LinearLayout.LayoutParams(dp(26), dp(26)))
+            uRow.addView(TextView(context).apply {
+                text = userDisplay
+                setTextColor(Color.WHITE)
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8), 0, 0, 0)
+            })
+            ssWidgetCol.addView(uRow, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) })
+        }
+
+        val ssClockBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = CustomThemeConfig.contentGravityForPosition(cfg.positionPreset)
+            clipChildren = false
+            clipToPadding = false
+        }
+        val ssClockTv = TextView(context).apply {
+            setTextColor(Color.WHITE)
+            gravity = CustomThemeConfig.contentGravityForPosition(cfg.positionPreset)
+        }
+        val ssDateTv = TextView(context).apply {
+            setTextColor(Color.parseColor("#FFD2E2F8"))
+            gravity = CustomThemeConfig.contentGravityForPosition(cfg.positionPreset)
+        }
+        if (cfg.showClock) ssClockBox.addView(ssClockTv)
+        if (cfg.showDate) ssClockBox.addView(ssDateTv, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(3) })
+        if (cfg.showClock || cfg.showDate) {
+            ssWidgetCol.addView(ssClockBox)
+            var tickCount = 0
+            val tick = object : Runnable {
+                override fun run() {
+                    CustomThemeConfig.applyClockStyle(
+                        ssClockTv, ssDateTv, ssClockBox,
+                        cfg.clockPreset, accent, java.util.Date(),
+                        scale = 1.0f, dp = ::dp
+                    )
+                    if (tickCount % 3 == 0) {
+                        MediaTrackMonitor.refreshFromSessions(context)
+                    }
+                    tickCount++
+                    ssHandler.postDelayed(this, 1000L)
+                }
+            }
+            ssTicker = tick
+            tick.run()
+        }
+
+        if (cfg.showMusic) {
+            val musicCard = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(7), dp(14), dp(7))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#66081120"))
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.parseColor("#3DFFFFFF"))
+                }
+            }
+            val coverWrap = FrameLayout(context).apply {
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
+                    }
+                }
+                clipToOutline = true
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(accent, Color.parseColor("#FF1E293B"))
+                )
+            }
+            val coverIv = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                visibility = View.GONE
+            }
+            val noteFallback = TextView(context).apply {
+                text = "♪"
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
+            coverWrap.addView(noteFallback, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            coverWrap.addView(coverIv, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            musicCard.addView(coverWrap, LinearLayout.LayoutParams(dp(38), dp(38)).apply {
+                rightMargin = dp(10)
+            })
+
+            val infoCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            val titleTv = TextView(context).apply {
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            val artistTv = TextView(context).apply {
+                setTextColor(Color.parseColor("#FFBFD4EE"))
+                textSize = 10.5f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            infoCol.addView(titleTv)
+            infoCol.addView(artistTv)
+            musicCard.addView(infoCol)
+
+            val trackCb: (ActiveTrackInfo) -> Unit = { track ->
+                val key = "${track.title}|${track.artist}|${track.isPlaying}|${track.coverArt != null}"
+                if (key != ssLastTrackKey) {
+                    val firstPaint = ssLastTrackKey.isEmpty()
+                    ssLastTrackKey = key
+                    val applyText = {
+                        if (track.hasTrack()) {
+                            musicCard.visibility = View.VISIBLE
+                            titleTv.text = track.title
+                            artistTv.text = (if (track.artist.isNotBlank()) track.artist else "Audio Aktif") +
+                                if (track.isPlaying) " • ▶" else " • ⏸"
+                            if (track.coverArt != null) {
+                                coverIv.setImageBitmap(track.coverArt)
+                                coverIv.visibility = View.VISIBLE
+                                noteFallback.visibility = View.GONE
+                            } else {
+                                coverIv.setImageBitmap(null)
+                                coverIv.visibility = View.GONE
+                                noteFallback.visibility = View.VISIBLE
+                            }
+                        } else {
+                            musicCard.visibility = View.GONE
+                        }
+                    }
+                    if (firstPaint) {
+                        applyText()
+                    } else {
+                        musicCard.animate().alpha(0f).translationY(-dp(6).toFloat()).setDuration(180L).withEndAction {
+                            applyText()
+                            musicCard.translationY = dp(8).toFloat()
+                            musicCard.animate().alpha(1f).translationY(0f).setDuration(260L)
+                                .setInterpolator(DecelerateInterpolator()).start()
+                        }.start()
+                    }
+                }
+            }
+            ssLastTrackKey = ""
+            ssTrackListener = trackCb
+            MediaTrackMonitor.addListener(trackCb)
+            MediaTrackMonitor.refreshFromSessions(context)
+            ssWidgetCol.addView(musicCard, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) })
+        }
+
+        ov.addView(ssWidgetCol, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER
+        ))
+        ov.post {
+            CustomThemeConfig.applyPositionLayout(
+                ssWidgetCol, cfg.positionPreset, ov.width, ov.height, ::dp
+            )
+        }
+
+        // Minimal, non-intrusive dismiss hint at bottom
+        val hintTv = TextView(context).apply {
+            text = "↑ Geser untuk Beranda"
+            setTextColor(Color.parseColor("#B8FFFFFF"))
+            textSize = 10.5f
+            setPadding(dp(14), dp(8), dp(14), dp(10))
+            setShadowLayer(6f, 0f, 1f, Color.parseColor("#AA000000"))
+            setOnClickListener { hideScreenSaver(true) }
+        }
+        ov.addView(hintTv, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply { bottomMargin = dp(8) })
+
+        // Swipe UP anywhere on overlay to dismiss smoothly
+        var startY = 0f
+        ov.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { startY = ev.y; true }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dy = ev.y - startY
+                    if (dy < 0f) {
+                        ov.translationY = dy * 0.45f
+                        ov.alpha = (1f + dy / dp(260)).coerceIn(0.35f, 1f)
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    val dy = ev.y - startY
+                    if (dy < -dp(80)) {
+                        hideScreenSaver(true)
+                    } else {
+                        ov.animate().translationY(0f).alpha(1f).setDuration(180L).start()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        ov.alpha = 0f
+        ov.translationY = -dp(24).toFloat()
+        ov.visibility = View.VISIBLE
+        ov.animate().alpha(1f).translationY(0f).setDuration(280L)
+            .setInterpolator(DecelerateInterpolator()).start()
     }
 
     private val contentHost = FrameLayout(context)
@@ -625,7 +903,7 @@ class NativeShellStage(
     }
 
     fun hide() {
-        stopScreenSaverHooks()
+        hideScreenSaver(animate = false)
         topChromeBar?.alpha = 1f
         topChromeBar?.translationY = 0f
         rootView.visibility = View.GONE
@@ -639,7 +917,9 @@ class NativeShellStage(
     private fun buildChrome() {
         val shell = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(10))
+            setPadding(dp(24), dp(14), dp(24), dp(14))
+            clipChildren = false
+            clipToPadding = false
         }
 
         // === TOP CONSOLE BAR ===
@@ -744,6 +1024,16 @@ class NativeShellStage(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
+        val ssOv = FrameLayout(context).apply {
+            visibility = View.GONE
+            clipChildren = false
+            clipToPadding = false
+        }
+        screenSaverOverlay = ssOv
+        rootView.addView(ssOv, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
         updateNavStyles()
     }
 
@@ -776,7 +1066,7 @@ class NativeShellStage(
             activeSettingsScroll?.let { settingsScrollY = it.scrollY }
         }
         contentHost.removeAllViews()
-        stopScreenSaverHooks()
+        hideScreenSaver(animate = false)
         topChromeBar?.alpha = 1f
         topChromeBar?.translationY = 0f
         val view: View = when (activeTab) {
@@ -860,224 +1150,88 @@ class NativeShellStage(
         ).apply { leftMargin = dp(8) })
 
         val cfg = CustomThemeConfig.load(context)
-        val showScreenSaver = cfg.screenSaverEnabled && berandaSearchQuery.isBlank() && !berandaShowAllList
-        val screenH = context.resources.displayMetrics.heightPixels
-        val ssHeightPx = (screenH - dp(76)).coerceAtLeast(dp(230))
-
-        val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+        }
         val contentContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dp(18))
+            setPadding(dp(2), dp(6), dp(2), dp(22))
         }
 
-        if (showScreenSaver) {
-            val ssWrap = FrameLayout(context)
-            val ssWidgetCol = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = CustomThemeConfig.contentGravityForPosition(cfg.positionPreset)
-                clipChildren = false
-                clipToPadding = false
-                setPadding(dp(12), dp(8), dp(12), dp(8))
+        // Subtle pull-down indicator (muncul hanya saat user menarik berat dari paling atas)
+        val pullHint = TextView(context).apply {
+            text = "↓ Tarik lagi untuk Screen Saver"
+            setTextColor(Color.parseColor("#DDE2EEFF"))
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            alpha = 0f
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#55081120"))
+                cornerRadius = dp(999).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
             }
-            val (pName, pColor, pAvatar) = callbacks.getProfileMeta()
-            val userDisplay = if (auth.signedIn && auth.gamertag.isNotBlank()) auth.gamertag else pName
+        }
+        contentContainer.addView(pullHint, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(6)
+        })
 
-            if (cfg.showUser) {
-                val uRow = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), dp(5), dp(14), dp(5))
-                    background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#55091224"))
-                        cornerRadius = dp(999).toFloat()
-                        setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+        // Heavy manual pull-down at scrollY == 0 to deliberately open full-screen Screen Saver
+        if (cfg.screenSaverEnabled) {
+            val triggerPx = dp(135).toFloat()
+            var pullStartY = 0f
+            var pullingDown = false
+            var currentPull = 0f
+            scroll.setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        pullStartY = ev.rawY
+                        pullingDown = false
+                        currentPull = 0f
                     }
-                }
-                val avView = callbacks.buildAvatarView(pName, pColor, pAvatar, 26, true).apply {
-                    clipChildren = true
-                    clipToPadding = true
-                }
-                uRow.addView(avView, LinearLayout.LayoutParams(dp(26), dp(26)))
-                uRow.addView(TextView(context).apply {
-                    text = userDisplay
-                    setTextColor(Color.WHITE)
-                    textSize = 12.5f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(dp(8), 0, 0, 0)
-                })
-                ssWidgetCol.addView(uRow, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(10) })
-            }
-
-            val ssClockBox = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = CustomThemeConfig.contentGravityForPosition(cfg.positionPreset)
-            }
-            val ssClockTv = TextView(context).apply {
-                setTextColor(Color.WHITE)
-                gravity = CustomThemeConfig.contentGravityForPosition(cfg.positionPreset)
-            }
-            val ssDateTv = TextView(context).apply {
-                setTextColor(Color.parseColor("#FFD2E2F8"))
-                gravity = CustomThemeConfig.contentGravityForPosition(cfg.positionPreset)
-            }
-            if (cfg.showClock) ssClockBox.addView(ssClockTv)
-            if (cfg.showDate) ssClockBox.addView(ssDateTv, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(3) })
-            if (cfg.showClock || cfg.showDate) {
-                ssWidgetCol.addView(ssClockBox)
-                val tick = object : Runnable {
-                    override fun run() {
-                        CustomThemeConfig.applyClockStyle(
-                            ssClockTv, ssDateTv, ssClockBox,
-                            cfg.clockPreset, accent, java.util.Date(),
-                            scale = 1.0f, dp = ::dp
-                        )
-                        ssHandler.postDelayed(this, 1000L)
-                    }
-                }
-                ssTicker = tick
-                tick.run()
-            }
-
-            if (cfg.showMusic) {
-                val musicCard = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), dp(8), dp(14), dp(8))
-                    background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#55081120"))
-                        cornerRadius = dp(999).toFloat()
-                        setStroke(dp(1), Color.parseColor("#3DFFFFFF"))
-                    }
-                }
-                val noteTv = TextView(context).apply {
-                    text = "♪"
-                    textSize = 15f
-                    setTextColor(accent)
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(0, 0, dp(8), 0)
-                }
-                val infoCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                val titleTv = TextView(context).apply {
-                    setTextColor(Color.WHITE)
-                    textSize = 12f
-                    typeface = Typeface.DEFAULT_BOLD
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                }
-                val artistTv = TextView(context).apply {
-                    setTextColor(Color.parseColor("#FF9FB4D2"))
-                    textSize = 10.5f
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                }
-                infoCol.addView(titleTv)
-                infoCol.addView(artistTv)
-                musicCard.addView(noteTv)
-                musicCard.addView(infoCol)
-
-                val trackCb: (ActiveTrackInfo) -> Unit = { track ->
-                    val hasPerm = MediaTrackMonitor.isPermissionEnabled(context)
-                    val key = "${track.title}|${track.artist}|${track.isPlaying}|$hasPerm"
-                    if (key != ssLastTrackKey) {
-                        val firstPaint = ssLastTrackKey.isEmpty()
-                        ssLastTrackKey = key
-                        val applyText = {
-                            if (track.hasTrack()) {
-                                musicCard.visibility = View.VISIBLE
-                                titleTv.text = track.title
-                                artistTv.text = (if (track.artist.isNotBlank()) track.artist else "Memutar Musik") +
-                                    if (track.isPlaying) " • ▶" else " • ⏸"
-                                artistTv.visibility = View.VISIBLE
-                                musicCard.setOnClickListener(null)
-                            } else if (!hasPerm) {
-                                musicCard.visibility = View.GONE
-                            } else {
-                                musicCard.visibility = View.GONE
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        if (scroll.scrollY <= 0) {
+                            val dy = ev.rawY - pullStartY
+                            if (dy > dp(22)) {
+                                pullingDown = true
+                                currentPull = dy
+                                val ratio = ((dy - dp(22)) / triggerPx).coerceIn(0f, 1f)
+                                pullHint.visibility = View.VISIBLE
+                                pullHint.alpha = ratio
+                                pullHint.text = if (ratio >= 1f) "Lepas untuk buka Screen Saver" else "↓ Tarik lagi untuk Screen Saver"
+                                contentContainer.translationY = (dy - dp(22)) * 0.22f
+                            } else if (pullingDown) {
+                                currentPull = 0f
+                                pullHint.alpha = 0f
+                                pullHint.visibility = View.GONE
+                                contentContainer.translationY = 0f
                             }
                         }
-                        if (firstPaint) {
-                            applyText()
-                        } else {
-                            musicCard.animate().alpha(0f).translationY(-dp(6).toFloat()).setDuration(180L).withEndAction {
-                                applyText()
-                                musicCard.translationY = dp(8).toFloat()
-                                musicCard.animate().alpha(1f).translationY(0f).setDuration(260L)
-                                    .setInterpolator(DecelerateInterpolator()).start()
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        if (pullingDown) {
+                            val shouldOpen = (currentPull - dp(22)) >= triggerPx
+                            pullHint.animate().alpha(0f).setDuration(150L).withEndAction {
+                                pullHint.visibility = View.GONE
                             }.start()
+                            contentContainer.animate().translationY(0f).setDuration(180L).start()
+                            pullingDown = false
+                            currentPull = 0f
+                            if (shouldOpen) {
+                                showScreenSaverOverlay()
+                                return@setOnTouchListener true
+                            }
                         }
                     }
                 }
-                ssLastTrackKey = ""
-                ssTrackListener = trackCb
-                MediaTrackMonitor.addListener(trackCb)
-                MediaTrackMonitor.refreshFromSessions(context)
-                ssWidgetCol.addView(musicCard, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(10) })
-            }
-
-            ssWrap.addView(ssWidgetCol, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            ))
-            ssWrap.post {
-                CustomThemeConfig.applyPositionLayout(
-                    ssWidgetCol, cfg.positionPreset, ssWrap.width, ssWrap.height, ::dp
-                )
-            }
-
-            val cuePill = TextView(context).apply {
-                text = "↓  Geser ke bawah untuk Beranda"
-                setTextColor(Color.parseColor("#DDE2EEFF"))
-                textSize = 11.5f
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(16), dp(8), dp(16), dp(8))
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#44081120"))
-                    cornerRadius = dp(999).toFloat()
-                    setStroke(dp(1), Color.parseColor("#38FFFFFF"))
-                }
-                setOnClickListener {
-                    scroll.smoothScrollTo(0, ssHeightPx)
-                }
-            }
-            ssWrap.addView(cuePill, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply { bottomMargin = dp(10) })
-
-            contentContainer.addView(ssWrap, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                ssHeightPx
-            ))
-
-            topChromeBar?.alpha = 0.0f
-            topChromeBar?.translationY = -dp(14).toFloat()
-            topRow.alpha = 0.0f
-            topRow.translationY = dp(12).toFloat()
-
-            scroll.viewTreeObserver.addOnScrollChangedListener {
-                val p = (scroll.scrollY.toFloat() / (ssHeightPx * 0.75f)).coerceIn(0f, 1f)
-                ssWidgetCol.alpha = (1f - p * 1.35f).coerceIn(0f, 1f)
-                ssWidgetCol.translationY = -p * dp(42)
-                ssWidgetCol.scaleX = 1f - p * 0.06f
-                ssWidgetCol.scaleY = 1f - p * 0.06f
-                cuePill.alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
-
-                val chromeAlpha = ((p - 0.18f) / 0.65f).coerceIn(0f, 1f)
-                topChromeBar?.alpha = chromeAlpha
-                topChromeBar?.translationY = -(1f - chromeAlpha) * dp(12)
-                topRow.alpha = chromeAlpha
-                topRow.translationY = (1f - chromeAlpha) * dp(10)
+                false
             }
         }
 
@@ -1547,6 +1701,51 @@ class NativeShellStage(
                 }
             })
             addView(studioBtn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) })
+
+            val curCustom = CustomThemeConfig.load(context)
+            val ssRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#240B1426"))
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), Color.parseColor(if (curCustom.screenSaverEnabled) "#6660A5FA" else "#28FFFFFF"))
+                }
+                setOnClickListener {
+                    val next = curCustom.copy(screenSaverEnabled = !curCustom.screenSaverEnabled)
+                    CustomThemeConfig.save(context, next)
+                    renderActiveTab(animate = false)
+                }
+            }
+            val ssTxt = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            ssTxt.addView(TextView(context).apply {
+                text = "Screen Saver (Tarik Bawah di Atas Beranda)"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            ssTxt.addView(TextView(context).apply {
+                text = if (curCustom.screenSaverEnabled) "Aktif — tarik agak berat di paling atas Beranda untuk membuka" else "Nonaktif — tarik bawah di Beranda tidak membuka Screen Saver"
+                setTextColor(Color.parseColor("#FF9FB4D2"))
+                textSize = 10f
+            })
+            ssRow.addView(ssTxt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            ssRow.addView(TextView(context).apply {
+                text = if (curCustom.screenSaverEnabled) "AKTIF" else "MATI"
+                setTextColor(Color.WHITE)
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(12), dp(5), dp(12), dp(5))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(if (curCustom.screenSaverEnabled) "#FF2563EB" else "#44FFFFFF"))
+                    cornerRadius = dp(999).toFloat()
+                }
+            })
+            addView(ssRow, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(10) })

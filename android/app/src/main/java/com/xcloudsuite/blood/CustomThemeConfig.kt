@@ -287,10 +287,10 @@ data class CustomThemeConfig(
             lp.topMargin = 0
             lp.bottomMargin = 0
 
-            val hPad = padDp(28)
-            val vPad = padDp(24)
-            val thirdTop = max(vPad, (parentH * 0.14f).toInt())
-            val thirdBot = max(vPad, (parentH * 0.14f).toInt())
+            val hPad = max(padDp(16), (parentW * 0.055f).toInt())
+            val vPad = max(padDp(14), (parentH * 0.085f).toInt())
+            val thirdTop = max(vPad, (parentH * 0.16f).toInt())
+            val thirdBot = max(vPad, (parentH * 0.16f).toInt())
 
             when (presetId) {
                 "top_left" -> { lp.gravity = Gravity.TOP or Gravity.START; lp.leftMargin = hPad; lp.topMargin = vPad }
@@ -344,10 +344,15 @@ data class CustomThemeConfig(
             clockTv.letterSpacing = 0.0f
             clockTv.setTextColor(Color.WHITE)
             clockTv.includeFontPadding = false
-            clockTv.setSingleLine(false)
+            clockTv.setSingleLine(presetId != "vertical_stack")
             clockTv.maxLines = if (presetId == "vertical_stack") 2 else 1
             clockTv.ellipsize = null
             clockTv.setHorizontallyScrolling(false)
+            clockTv.setPadding(dp(10), dp(4), dp(10), dp(4))
+            clockTv.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
             dateTv.text = dateStr
             dateTv.textSize = 12.5f * scale
             dateTv.setTextColor(Color.parseColor("#FFD2E2F8"))
@@ -374,9 +379,9 @@ data class CustomThemeConfig(
                 }
                 "retro_pixel" -> {
                     clockTv.text = "$hh:$mm:$ss"
-                    clockTv.textSize = 30f * scale
+                    clockTv.textSize = 25f * scale
                     clockTv.typeface = Typeface.MONOSPACE
-                    clockTv.letterSpacing = 0.08f
+                    clockTv.letterSpacing = 0.03f
                     clockTv.setTextColor(Color.parseColor("#FFFDE68A"))
                     clockTv.setShadowLayer(0f, 3f * scale, 3f * scale, Color.parseColor("#FF78350F"))
                 }
@@ -426,7 +431,7 @@ data class CustomThemeConfig(
                 }
                 "mono_terminal" -> {
                     clockTv.text = "[$hh:$mm:$ss]"
-                    clockTv.textSize = 27f * scale
+                    clockTv.textSize = 23f * scale
                     clockTv.typeface = Typeface.MONOSPACE
                     clockTv.setTextColor(Color.parseColor("#FF86EFAC"))
                     dateTv.text = "> $dateStr"
@@ -442,7 +447,7 @@ data class CustomThemeConfig(
                 }
                 "compact_inline" -> {
                     clockTv.text = "$hh:$mm:$ss"
-                    clockTv.textSize = 32f * scale
+                    clockTv.textSize = 27f * scale
                     clockTv.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
                     clockTv.letterSpacing = 0.04f
                 }
@@ -460,7 +465,7 @@ data class CustomThemeConfig(
                     val mInt = mm.toIntOrNull() ?: 0
                     val hRom = if (hInt == 0) "XII" else toRoman(if (hInt > 12) hInt - 12 else hInt)
                     clockTv.text = "$hRom • ${toRoman(mInt)}"
-                    clockTv.textSize = 28f * scale
+                    clockTv.textSize = 24f * scale
                     clockTv.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
                     clockTv.letterSpacing = 0.08f
                 }
@@ -471,7 +476,7 @@ data class CustomThemeConfig(
                     sp.setSpan(ForegroundColorSpan(accentColor), 2, 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     sp.setSpan(ForegroundColorSpan(accentColor), 5, 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     clockTv.text = sp
-                    clockTv.textSize = 38f * scale
+                    clockTv.textSize = 33f * scale
                     clockTv.typeface = Typeface.create("sans-serif-light", Typeface.BOLD)
                 }
                 "dual_shadow" -> {
@@ -487,6 +492,8 @@ data class CustomThemeConfig(
                     clockTv.typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
                 }
             }
+            clockTv.requestLayout()
+            clockBox.requestLayout()
         }
     }
 }

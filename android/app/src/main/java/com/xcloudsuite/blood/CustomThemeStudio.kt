@@ -196,6 +196,8 @@ class CustomThemeStudio(
         val clockBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
         }
         previewClockBox = clockBox
         val clockTv = TextView(context).apply {
@@ -753,7 +755,7 @@ class CustomThemeStudio(
         val wrap = previewWidgetWrap ?: return
         wrap.gravity = CustomThemeConfig.contentGravityForPosition(draft.positionPreset)
         stage.post {
-            CustomThemeConfig.applyPositionLayout(wrap, draft.positionPreset, stage.width, stage.height) { dp((it * 0.65f).toInt()) }
+            CustomThemeConfig.applyPositionLayout(wrap, draft.positionPreset, stage.width, stage.height) { dp((it * 0.55f).toInt()) }
         }
         updateCropHint()
     }
@@ -762,7 +764,7 @@ class CustomThemeStudio(
         val ctv = previewClockTv ?: return
         val dtv = previewDateTv ?: return
         val cbox = previewClockBox ?: return
-        CustomThemeConfig.applyClockStyle(ctv, dtv, cbox, draft.clockPreset, accentColor, Date(), scale = 0.56f, dp = ::dp)
+        CustomThemeConfig.applyClockStyle(ctv, dtv, cbox, draft.clockPreset, accentColor, Date(), scale = 0.52f, dp = ::dp)
     }
 
     private fun updateCropHint() {

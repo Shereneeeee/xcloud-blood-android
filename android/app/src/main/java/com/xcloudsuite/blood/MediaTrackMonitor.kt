@@ -4,7 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -13,15 +16,16 @@ data class ActiveTrackInfo(
     val title: String = "",
     val artist: String = "",
     val album: String = "",
-    val isPlaying: Boolean = false
+    val isPlaying: Boolean = false,
+    val coverArt: Bitmap? = null
 ) {
     fun hasTrack(): Boolean = title.isNotBlank()
 }
 
 /**
- * Play-Protect-safe music monitor: does NOT use notification listener service.
- * Listens to standard music metadata broadcasts (Spotify, Android Music, Samsung, MIUI, etc.)
- * and falls back to AudioManager.isMusicActive for live playing state.
+ * Play-Protect-safe music monitor: does NOT use any notification listener permission.
+ * Reads metadata & optional artwork from standard music broadcasts (Spotify, Android Music,
+ * Samsung, MIUI, Last.fm, Amazon, Apple Music) and falls back to AudioManager.isMusicActive.
  */
 object MediaTrackMonitor {
     @Volatile
@@ -50,12 +54,35 @@ object MediaTrackMonitor {
                 intent.hasExtra("isPlaying") -> intent.getBooleanExtra("isPlaying", true)
                 else -> isAudioPlaying(context)
             }
+            val art = extractArtwork(context, intent) ?: if (title == currentTrack.title) currentTrack.coverArt else null
             if (title.isNotBlank()) {
-                publishTrack(ActiveTrackInfo(title.trim(), artist.trim(), album.trim(), playing))
+                publishTrack(ActiveTrackInfo(title.trim(), artist.trim(), album.trim(), playing, art))
             } else {
-                publishTrack(currentTrack.copy(isPlaying = playing))
+                publishTrack(currentTrack.copy(isPlaying = playing, coverArt = art))
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractArtwork(context: Context?, intent: Intent): Bitmap? {
+        try {
+            val b = intent.getParcelableExtra<Bitmap>("artwork")
+                ?: intent.getParcelableExtra<Bitmap>("album_art")
+                ?: intent.getParcelableExtra<Bitmap>("bitmap")
+                ?: intent.getParcelableExtra<Bitmap>("cover")
+            if (b != null) return b
+            val uriStr = intent.getStringExtra("artUri")
+                ?: intent.getStringExtra("album_art_uri")
+                ?: intent.getStringExtra("artwork_uri")
+            if (!uriStr.isNullOrBlank() && context != null) {
+                val u = Uri.parse(uriStr)
+                context.contentResolver.openInputStream(u)?.use { input ->
+                    return BitmapFactory.decodeStream(input)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return null
     }
 
     private fun isAudioPlaying(context: Context?): Boolean {
