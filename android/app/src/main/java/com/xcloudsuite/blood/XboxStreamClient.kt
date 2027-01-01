@@ -420,7 +420,12 @@ class XboxStreamClient(
                 }
             } catch (e: Exception) {
                 AppLogger.e(tag, "start error", e)
-                fail("GSSV error: ${e.message ?: "koneksi gagal"}")
+                val msg = e.message ?: "koneksi gagal"
+                if (msg.contains("OfferingDoesNotContainTitle")) {
+                    fail("Game ini tidak tersedia di katalog $activeOffering (coba game lain atau Fallback WebView)")
+                } else {
+                    fail("GSSV error: $msg")
+                }
             }
         }
     }
@@ -793,22 +798,11 @@ class XboxStreamClient(
         emitStage("PLAYING", "Handshake selesai • $activeOffering aktif")
         notifyConnectedOnce()
 
-        // Stagger control & input init by 500ms to pinpoint any server-side rejection
+        // Bogus authorizationRequest removed (beta14 proved it closed all DataChannels in 66ms).
+        // Proceed straight to gamepadChanged + videoKeyframeRequested, then ReportClientMetadata.
         mainHandler.postDelayed({
             if (stopped.get() || controlChannel?.state() != DataChannel.State.OPEN) {
-                AppLogger.w(tag, "Init[2/4] skipped (control=${controlChannel?.state()})")
-                return@postDelayed
-            }
-            sendText(controlChannel, JSONObject().apply {
-                put("message", "authorizationRequest")
-                put("accessKey", "4FE36350-9806-4473-B8A3-97E444D36A72")
-            }.toString())
-            AppLogger.i(tag, "Init[2/4]: sent authorizationRequest")
-        }, 500L)
-
-        mainHandler.postDelayed({
-            if (stopped.get() || controlChannel?.state() != DataChannel.State.OPEN) {
-                AppLogger.w(tag, "Init[3/4] skipped (control=${controlChannel?.state()})")
+                AppLogger.w(tag, "Init[2/3] skipped (control=${controlChannel?.state()})")
                 return@postDelayed
             }
             for (wasAdded in listOf(true, false, true)) {
@@ -819,12 +813,12 @@ class XboxStreamClient(
                 }.toString())
             }
             requestKeyframe()
-            AppLogger.i(tag, "Init[3/4]: sent gamepadChanged + videoKeyframeRequested")
-        }, 1000L)
+            AppLogger.i(tag, "Init[2/3]: sent gamepadChanged (added/removed/added) + videoKeyframeRequested")
+        }, 500L)
 
         mainHandler.postDelayed({
             if (stopped.get() || inputChannel?.state() != DataChannel.State.OPEN) {
-                AppLogger.w(tag, "Init[4/4] skipped (input=${inputChannel?.state()})")
+                AppLogger.w(tag, "Init[3/3] skipped (input=${inputChannel?.state()})")
                 return@postDelayed
             }
             val meta = ByteBuffer.allocate(15).order(ByteOrder.LITTLE_ENDIAN)
@@ -835,11 +829,19 @@ class XboxStreamClient(
             meta.flip()
             try {
                 inputChannel?.send(DataChannel.Buffer(meta, true))
-                AppLogger.i(tag, "Init[4/4]: sent ReportClientMetadata (15B)")
+                AppLogger.i(tag, "Init[3/3]: sent ReportClientMetadata (15B)")
             } catch (e: Exception) {
                 AppLogger.w(tag, "clientMetadata send warn: ${e.message}")
             }
-        }, 1500L)
+        }, 1000L)
+
+        // Auto-retry keyframe if first frame still hasn't rendered after 3s
+        mainHandler.postDelayed({
+            if (!stopped.get() && !firstFrameSeen.get() && controlChannel?.state() == DataChannel.State.OPEN) {
+                AppLogger.w(tag, "No video frame after 3s — re-requesting keyframe")
+                requestKeyframe()
+            }
+        }, 3000L)
     }
 
     private fun notifyConnectedOnce() {
