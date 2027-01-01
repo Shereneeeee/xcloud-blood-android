@@ -28,6 +28,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
 import android.provider.MediaStore
 import android.text.InputType
 import android.text.TextUtils
@@ -89,6 +92,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nativeStreamFallbackBtn: TextView
     private var activeStreamClient: XboxStreamClient? = null
     private var activeStreamGame: XCloudGameItem? = null
+    private var activeLaunchFluidOverlay: GameLaunchFluidOverlay? = null
+    private var activeTouchController: NativeTouchControllerView? = null
     private var fallbackVeilRunnable: Runnable? = null
     private lateinit var homePillBtn: TextView
     private var inOAuthLoginMode = false
@@ -452,10 +457,11 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, "Region diset: $regionName", Toast.LENGTH_SHORT).show()
             }
             override fun onSelectUaMode(mode: String) {
-                getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE)
-                    .edit().putString(keyUaMode, mode).commit()
-                webView.settings.userAgentString = resolveUserAgent(mode)
-                Toast.makeText(this@MainActivity, "User-Agent: ${if (mode == "edge") "Edge Desktop" else "Tizen 7.0 1080p HQ"}", Toast.LENGTH_SHORT).show()
+                val cur = StreamSettings.load(this@MainActivity, profilePrefsName())
+                val updated = cur.copy(spoofMode = mode)
+                StreamSettings.save(this@MainActivity, profilePrefsName(), updated)
+                webView.settings.userAgentString = updated.userAgent(activeClientBuild)
+                Toast.makeText(this@MainActivity, "Spoof: ${updated.spoofDisplayLabel()}", Toast.LENGTH_SHORT).show()
             }
             override fun onOpenFullWebView() {
                 inOAuthLoginMode = false
@@ -481,7 +487,12 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta19"
+            override fun getAppVersion(): String = "8.0.0-beta20"
+            override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
+            override fun updateStreamSettings(settings: StreamSettings) {
+                StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
+                webView.settings.userAgentString = settings.userAgent(activeClientBuild)
+            }
         })
         root.addView(
             nativeShell.rootView,
@@ -736,7 +747,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Jalankan Native WebRTC Engine (XStreaming pipeline)
+        // Jalankan Native WebRTC Engine (Tahap 3)
         exitNativeStream(returnToHome = false)
         activeStreamGame = game
         homePillBtn.visibility = View.GONE
@@ -744,99 +755,360 @@ class MainActivity : AppCompatActivity() {
         fluidBgView.stop()
         fluidBgView.visibility = View.GONE
 
+        var cfg = StreamSettings.load(this, profilePrefsName())
+
         val renderer = SurfaceViewRenderer(this).apply {
-            setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
             setEnableHardwareScaler(false)
+            setScalingType(
+                when (cfg.aspectMode) {
+                    "fill" -> RendererCommon.ScalingType.SCALE_ASPECT_FILL
+                    "stretch" -> RendererCommon.ScalingType.SCALE_ASPECT_BALANCED
+                    else -> RendererCommon.ScalingType.SCALE_ASPECT_FIT
+                }
+            )
             setOnClickListener {
                 val show = nativeStreamHud.visibility != View.VISIBLE
                 nativeStreamHud.visibility = if (show) View.VISIBLE else View.GONE
             }
         }
+
+        fun applyAspectToRenderer(mode: String) {
+            val lp = when (mode) {
+                "fill", "stretch" -> FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+                )
+                else -> FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+                )
+            }
+            renderer.layoutParams = lp
+            renderer.setScalingType(
+                when (mode) {
+                    "fill" -> RendererCommon.ScalingType.SCALE_ASPECT_FILL
+                    "stretch" -> RendererCommon.ScalingType.SCALE_ASPECT_BALANCED
+                    else -> RendererCommon.ScalingType.SCALE_ASPECT_FIT
+                }
+            )
+            renderer.requestLayout()
+        }
+
         nativeStreamSurfaceContainer.setBackgroundColor(Color.BLACK)
         nativeStreamSurfaceContainer.removeAllViews()
         nativeStreamSurfaceContainer.addView(
             renderer,
+            when (cfg.aspectMode) {
+                "fill", "stretch" -> FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+                )
+                else -> FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+                )
+            }
+        )
+
+        // Subtle Color / Clarity veil (aman untuk SurfaceView hardware)
+        val colorVeil = View(this).apply {
+            isClickable = false
+            isFocusable = false
+        }
+        fun applyColorVeil(preset: String) {
+            when (preset) {
+                "clarity" -> colorVeil.setBackgroundColor(Color.argb(18, 220, 238, 255))
+                "night" -> colorVeil.setBackgroundColor(Color.argb(65, 22, 12, 4))
+                "vibrant" -> colorVeil.setBackgroundColor(Color.argb(20, 60, 120, 255))
+                else -> colorVeil.setBackgroundColor(Color.TRANSPARENT)
+            }
+        }
+        applyColorVeil(cfg.colorPreset)
+        nativeStreamSurfaceContainer.addView(
+            colorVeil,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+
+        // Live Stats HUD pill (kiri atas)
+        val statsHudTv = TextView(this).apply {
+            text = "FPS -- • -- • -- Mbps • -- ms • ${cfg.spoofDisplayLabel()}"
+            textSize = 10.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#FFEAF2FF"))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(165, 10, 14, 22))
+                cornerRadius = dp(10).toFloat()
+                setStroke(1, Color.argb(80, 120, 180, 255))
+            }
+            visibility = if (cfg.showStatsHud) View.VISIBLE else View.GONE
+        }
+
+        // Native Launch Fluid Overlay (partikel titik mengumpul jadi ring loading!)
+        val launchOverlay = GameLaunchFluidOverlay(
+            this,
+            onCancel = { exitNativeStream(returnToHome = true) },
+            onFallbackWebView = { fallbackToWebViewStream() },
+            onOpenLogs = { AppLogger.showLogViewerDialog(this@MainActivity) }
+        )
+        activeLaunchFluidOverlay = launchOverlay
+
+        val isF2p = game.category.equals("Gratis", ignoreCase = true) || game.badge.contains("FREE", ignoreCase = true)
+        val client = XboxStreamClient(
+            this,
+            st,
+            renderer,
+            object : StreamStateListener {
+                override fun onStageChanged(stage: String, detail: String) {
+                    AppLogger.i("XboxStreamClient", "[$stage] ${game.title}: $detail")
+                    nativeStreamStatusTv.text = "$stage • ${game.title}"
+                    nativeStreamMetaTv.text = detail
+                    launchOverlay.updateStage(stage, detail)
+                }
+
+                override fun onStreamConnected() {
+                    AppLogger.i("XboxStreamClient", "[PLAYING] ${game.title} terhubung (${cfg.spoofDisplayLabel()})")
+                    nativeStreamStatusTv.text = "PLAYING • ${game.title}"
+                    nativeStreamMetaTv.text = "${cfg.spoofBadge()}"
+                    nativeStreamHud.visibility = View.GONE
+                    launchOverlay.completeAndBurstOut()
+                }
+
+                override fun onStreamFailed(reason: String) {
+                    AppLogger.e("XboxStreamClient", "[GAGAL] ${game.title}: $reason")
+                    nativeStreamStatusTv.text = "GAGAL • ${game.title}"
+                    nativeStreamMetaTv.text = "$reason (ketuk WebView jika perlu)"
+                    launchOverlay.updateStage("GAGAL", reason)
+                    Toast.makeText(this@MainActivity, "Stream gagal: $reason", Toast.LENGTH_LONG).show()
+                }
+
+                override fun onStatsUpdated(stats: StreamStats) {
+                    if (statsHudTv.visibility == View.VISIBLE) {
+                        val res = if (stats.width > 0) "${stats.width}x${stats.height}" else "--"
+                        val mbps = String.format("%.1f", stats.bitrateMbps)
+                        statsHudTv.text = "${stats.fps}fps • $res • ${mbps}Mbps • ${stats.rttMs}ms • loss:${stats.packetLoss} • ${stats.codec} • ${cfg.spoofDisplayLabel()}"
+                    }
+                }
+            },
+            streamSettings = cfg
+        )
+        activeStreamClient = client
+
+        // Tahap 3: Full multi-touch Xbox Gamepad Overlay
+        val touchCtrl = NativeTouchControllerView(this) { mask, lx, ly, rx, ry, lt, rt ->
+            client.updateGamepadState(mask, lx, ly, rx, ry, lt, rt)
+        }.apply {
+            applyConfig(cfg.touchOpacity, cfg.touchScale, cfg.hapticEnabled)
+            visibility = if (cfg.touchEnabled) View.VISIBLE else View.GONE
+        }
+        activeTouchController = touchCtrl
+        nativeStreamSurfaceContainer.addView(
+            touchCtrl,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+
+        // Attach Stats HUD top-left
+        nativeStreamSurfaceContainer.addView(
+            statsHudTv,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            )
+                Gravity.TOP or Gravity.START
+            ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) }
         )
+
+        // In-Game Floating Control Drawer (pengganti control center WebView di native!)
+        val drawer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(220, 12, 16, 26))
+                cornerRadius = dp(16).toFloat()
+                setStroke(1, Color.argb(95, 140, 185, 255))
+            }
+        }
+        fun persistCfg() {
+            StreamSettings.save(this@MainActivity, profilePrefsName(), cfg)
+        }
+        fun mkDrawerBtn(label: String, onClick: (TextView) -> Unit): TextView = TextView(this@MainActivity).apply {
+            text = label
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(90, 52, 68, 98))
+                cornerRadius = dp(10).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+            setOnClickListener { onClick(this) }
+        }
+        drawer.addView(mkDrawerBtn("Touch: ${if (cfg.touchEnabled) "ON" else "OFF"}") { btn ->
+            cfg = cfg.copy(touchEnabled = !cfg.touchEnabled)
+            persistCfg()
+            touchCtrl.visibility = if (cfg.touchEnabled) View.VISIBLE else View.GONE
+            btn.text = "Touch: ${if (cfg.touchEnabled) "ON" else "OFF"}"
+        })
+        drawer.addView(mkDrawerBtn("Opacity: ${cfg.touchOpacity}%") { btn ->
+            val next = if (cfg.touchOpacity >= 100) 40 else (cfg.touchOpacity + 15).coerceAtMost(100)
+            cfg = cfg.copy(touchOpacity = next)
+            persistCfg()
+            touchCtrl.applyConfig(cfg.touchOpacity, cfg.touchScale, cfg.hapticEnabled)
+            btn.text = "Opacity: ${cfg.touchOpacity}%"
+        })
+        drawer.addView(mkDrawerBtn("Scale: ${cfg.touchScale}%") { btn ->
+            val next = if (cfg.touchScale >= 120) 85 else cfg.touchScale + 10
+            cfg = cfg.copy(touchScale = next)
+            persistCfg()
+            touchCtrl.applyConfig(cfg.touchOpacity, cfg.touchScale, cfg.hapticEnabled)
+            btn.text = "Scale: ${cfg.touchScale}%"
+        })
+        drawer.addView(mkDrawerBtn("Stats HUD: ${if (cfg.showStatsHud) "ON" else "OFF"}") { btn ->
+            cfg = cfg.copy(showStatsHud = !cfg.showStatsHud)
+            persistCfg()
+            statsHudTv.visibility = if (cfg.showStatsHud) View.VISIBLE else View.GONE
+            btn.text = "Stats HUD: ${if (cfg.showStatsHud) "ON" else "OFF"}"
+        })
+        drawer.addView(mkDrawerBtn("Rasio: ${cfg.aspectMode.uppercase()}") { btn ->
+            val next = when (cfg.aspectMode) { "fit" -> "fill"; "fill" -> "stretch"; else -> "fit" }
+            cfg = cfg.copy(aspectMode = next)
+            persistCfg()
+            applyAspectToRenderer(next)
+            btn.text = "Rasio: ${next.uppercase()}"
+        })
+        drawer.addView(mkDrawerBtn("Filter: ${cfg.colorPreset.uppercase()}") { btn ->
+            val next = when (cfg.colorPreset) { "normal" -> "clarity"; "clarity" -> "night"; "night" -> "vibrant"; else -> "normal" }
+            cfg = cfg.copy(colorPreset = next)
+            persistCfg()
+            applyColorVeil(next)
+            btn.text = "Filter: ${next.uppercase()}"
+        })
+        drawer.addView(mkDrawerBtn("Audio: ${if (cfg.audioMuted) "MUTE" else "ON"}") { btn ->
+            cfg = cfg.copy(audioMuted = !cfg.audioMuted)
+            persistCfg()
+            client.setMuted(cfg.audioMuted)
+            btn.text = "Audio: ${if (cfg.audioMuted) "MUTE" else "ON"}"
+        })
+        drawer.addView(mkDrawerBtn("Screenshot") {
+            drawer.visibility = View.GONE
+            takeNativeStreamScreenshot(renderer, game.title)
+        })
+        drawer.addView(mkDrawerBtn("Sync Video") {
+            client.requestKeyframe()
+            Toast.makeText(this@MainActivity, "Keyframe diminta", Toast.LENGTH_SHORT).show()
+        })
+        drawer.addView(mkDrawerBtn("Log Debug") {
+            drawer.visibility = View.GONE
+            AppLogger.showLogViewerDialog(this@MainActivity)
+        })
+        drawer.addView(mkDrawerBtn("Fallback WebView") {
+            drawer.visibility = View.GONE
+            fallbackToWebViewStream()
+        })
+        drawer.addView(mkDrawerBtn("Keluar ke Beranda") {
+            drawer.visibility = View.GONE
+            exitNativeStream(returnToHome = true)
+        })
+
+        val menuTogglePill = TextView(this).apply {
+            text = "⚙ PANEL"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(170, 22, 32, 52))
+                cornerRadius = dp(14).toFloat()
+                setStroke(1, Color.argb(100, 150, 195, 255))
+            }
+            setOnClickListener {
+                drawer.visibility = if (drawer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+        }
+        nativeStreamSurfaceContainer.addView(
+            menuTogglePill,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) }
+        )
+        nativeStreamSurfaceContainer.addView(
+            drawer,
+            FrameLayout.LayoutParams(dp(186), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                setMargins(dp(12), dp(48), dp(12), dp(12))
+            }
+        )
+
+        // Attach converging particle loading overlay on top of everything during launch
+        nativeStreamSurfaceContainer.addView(
+            launchOverlay,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        launchOverlay.startLaunch(game.title, game.accentHex, cfg.spoofBadge())
+
         nativeStreamStatusTv.text = "SESSION • ${game.title}"
-        nativeStreamMetaTv.text = "Offering: ${st.offeringId} • Region: ${st.activeRegion.ifBlank { "AUTO" }} • ID: ${game.id}"
-        nativeStreamHud.alpha = 1f
+        nativeStreamMetaTv.text = cfg.spoofBadge()
+        nativeStreamHud.visibility = View.GONE
         nativeStreamOverlay.visibility = View.VISIBLE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val isF2p = game.category.equals("Gratis", ignoreCase = true) || game.badge.contains("FREE", ignoreCase = true)
-        val client = XboxStreamClient(this, st, renderer, object : StreamStateListener {
-            override fun onStageChanged(stage: String, detail: String) {
-                AppLogger.i("XboxStreamClient", "[$stage] ${game.title}: $detail")
-                nativeStreamStatusTv.text = "$stage • ${game.title}"
-                nativeStreamMetaTv.text = detail
-            }
-
-            override fun onStreamConnected() {
-                AppLogger.i("XboxStreamClient", "[PLAYING] ${game.title} terhubung")
-                nativeStreamStatusTv.text = "PLAYING • ${game.title}"
-                nativeStreamMetaTv.text = "WebRTC terhubung • Input gamepad & Touch Control native menyusul di Tahap 3"
-                Toast.makeText(this@MainActivity, "Stream native terhubung!", Toast.LENGTH_SHORT).show()
-            }
-
-            override fun onStreamFailed(reason: String) {
-                AppLogger.e("XboxStreamClient", "[GAGAL] ${game.title}: $reason")
-                nativeStreamStatusTv.text = "GAGAL • ${game.title}"
-                nativeStreamMetaTv.text = "$reason (ketuk Fallback WebView jika perlu)"
-                Toast.makeText(this@MainActivity, "Stream native gagal: $reason", Toast.LENGTH_LONG).show()
-            }
-        })
-        activeStreamClient = client
-        val quickPad = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.argb(145, 16, 18, 24))
-                setStroke(1, Color.argb(70, 255, 255, 255))
-            }
-            fun mkBtn(label: String, tint: Int, onClick: () -> Unit): TextView = TextView(this@MainActivity).apply {
-                text = label
-                textSize = 12f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                minWidth = dp(38)
-                height = dp(34)
-                setPadding(dp(10), 0, dp(10), 0)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(14).toFloat()
-                    setColor(tint)
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    dp(34)
-                ).apply { setMargins(dp(3), 0, dp(3), 0) }
-                setOnClickListener { onClick() }
-            }
-            addView(mkBtn("A", Color.argb(210, 16, 124, 16)) { client.sendQuickButtonPress(1 shl 3) })
-            addView(mkBtn("B", Color.argb(210, 185, 38, 45)) { client.sendQuickButtonPress(1 shl 4) })
-            addView(mkBtn("MENU", Color.argb(190, 58, 66, 82)) { client.sendQuickButtonPress(1 shl 1) })
-            addView(mkBtn("SYNC", Color.argb(190, 38, 92, 170)) { client.requestKeyframe() })
-        }
-        nativeStreamSurfaceContainer.addView(
-            quickPad,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.END
-            ).apply { setMargins(dp(16), dp(16), dp(16), dp(16)) }
-        )
         client.start(game.id, preferF2p = isF2p, gameTitle = game.title)
     }
 
+    private fun takeNativeStreamScreenshot(renderer: SurfaceViewRenderer, gameTitle: String) {
+        if (renderer.width <= 0 || renderer.height <= 0) {
+            Toast.makeText(this, "Frame belum siap untuk screenshot", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val bmp = Bitmap.createBitmap(renderer.width, renderer.height, Bitmap.Config.ARGB_8888)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                PixelCopy.request(renderer, bmp, { result ->
+                    if (result == PixelCopy.SUCCESS) {
+                        val safe = gameTitle.replace(Regex("[^a-zA-Z0-9]+"), "_").take(24)
+                        val fn = "xcloud_${safe}_${System.currentTimeMillis()}.png"
+                        try {
+                            val values = ContentValues().apply {
+                                put(MediaStore.Images.Media.DISPLAY_NAME, fn)
+                                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/xCloudBlood")
+                                }
+                            }
+                            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                            if (uri != null) {
+                                contentResolver.openOutputStream(uri)?.use { out ->
+                                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                                }
+                                Toast.makeText(this, "Screenshot tersimpan: $fn", Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (e: Exception) {
+                            Toast.makeText(this, "Gagal simpan screenshot: ${e.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        Toast.makeText(this, "PixelCopy gagal (kode $result)", Toast.LENGTH_SHORT).show()
+                    }
+                }, Handler(Looper.getMainLooper()))
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Screenshot error: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun exitNativeStream(returnToHome: Boolean) {
+        try { activeTouchController?.resetAllInputs() } catch (_: Exception) {}
+        activeTouchController = null
+        try { activeLaunchFluidOverlay?.hideImmediate() } catch (_: Exception) {}
+        activeLaunchFluidOverlay = null
         try {
             activeStreamClient?.stop()
         } catch (_: Exception) {}
@@ -2878,7 +3150,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta19"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta20"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {

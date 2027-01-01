@@ -42,6 +42,8 @@ interface NativeShellCallbacks {
     fun getAuthState(): XboxAuthState
     fun getRecentGameIds(): List<String>
     fun getAppVersion(): String
+    fun getStreamSettings(): StreamSettings
+    fun updateStreamSettings(settings: StreamSettings)
 }
 
 class NativeShellStage(
@@ -618,44 +620,138 @@ class NativeShellStage(
             addView(rowScroll)
         })
 
-        // Group 2: User-Agent Engine
-        col.addView(buildSectionCard("Identitas Client & Kualitas Stream") {
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            val accent = accentColorInt()
-            val modes = listOf(
-                "tizen" to "Tizen 7.0 (1080p HQ)",
-                "edge" to "Microsoft Edge Desktop"
-            )
-            for ((i, pair) in modes.withIndex()) {
-                val (mode, label) = pair
-                val active = (currentUa == mode)
+        val curSet = callbacks.getStreamSettings()
+        val accentClr = accentColorInt()
+
+        fun addChipRow(parent: LinearLayout, title: String, options: List<Pair<String, String>>, activeVal: String, onPick: (String) -> Unit) {
+            val lbl = TextView(context).apply {
+                text = title
+                setTextColor(Color.parseColor("#FFBFD4F2"))
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(6), 0, dp(5))
+            }
+            parent.addView(lbl)
+            val hs = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+            val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((i, opt) in options.withIndex()) {
+                val (value, label) = opt
+                val active = value == activeVal
                 val pill = TextView(context).apply {
                     text = label
-                    textSize = 12f
+                    textSize = 11.5f
                     setTextColor(if (active) Color.WHITE else Color.parseColor("#FFBDD0E8"))
                     typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                    setPadding(dp(16), dp(9), dp(16), dp(9))
+                    setPadding(dp(13), dp(7), dp(13), dp(7))
                     background = GradientDrawable().apply {
-                        setColor(if (active) Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)) else Color.parseColor("#18FFFFFF"))
+                        setColor(if (active) Color.argb(180, Color.red(accentClr), Color.green(accentClr), Color.blue(accentClr)) else Color.parseColor("#18FFFFFF"))
                         cornerRadius = dp(12).toFloat()
-                        setStroke(dp(1), Color.parseColor(if (active) "#88FFFFFF" else "#26FFFFFF"))
+                        setStroke(dp(1), Color.parseColor(if (active) "#99FFFFFF" else "#26FFFFFF"))
                     }
                     setOnClickListener {
-                        callbacks.onSelectUaMode(mode)
+                        onPick(value)
                         renderActiveTab(animate = false)
                     }
                 }
-                row.addView(pill, LinearLayout.LayoutParams(
+                r.addView(pill, LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { if (i > 0) leftMargin = dp(10) })
+                ).apply { if (i > 0) leftMargin = dp(8) })
             }
-            addView(row)
+            hs.addView(r)
+            parent.addView(hs)
+        }
+
+        // Group 2: Spoof Engine (Tizen HQ Native)
+        col.addView(buildSectionCard("Spoof Perangkat & Kualitas Native (Aktif Langsung)") {
+            addChipRow(
+                this,
+                "Profil Spoof (X-MS-Device-Info + osName + User-Agent)",
+                listOf(
+                    "tizen" to "Tizen 8.0 HQ",
+                    "tizen7" to "Tizen 7.0 HQ",
+                    "samsung_hub_2022" to "Samsung Hub 2022",
+                    "xbox_one" to "Xbox One",
+                    "edge" to "Edge Desktop",
+                    "android" to "Android Mobile"
+                ),
+                curSet.spoofMode
+            ) { mode ->
+                callbacks.onSelectUaMode(mode)
+                callbacks.updateStreamSettings(curSet.copy(spoofMode = mode))
+            }
+
+            addChipRow(
+                this,
+                "Target Resolusi",
+                listOf("720p" to "720p", "1080p" to "1080p HQ", "1440p" to "1440p HQ"),
+                curSet.targetResolution
+            ) { res -> callbacks.updateStreamSettings(curSet.copy(targetResolution = res)) }
+
+            addChipRow(
+                this,
+                "Prioritas Codec SDP",
+                listOf("auto" to "Auto", "h264" to "H.264", "vp9" to "VP9", "av1" to "AV1"),
+                curSet.codec
+            ) { c -> callbacks.updateStreamSettings(curSet.copy(codec = c)) }
+
+            addChipRow(
+                this,
+                "Batas Bitrate Maksimal (SDP b=AS & x-google-max-bitrate)",
+                listOf("8" to "8 Mbps", "12" to "12 Mbps", "15" to "15 Mbps", "20" to "20 Mbps HQ", "25" to "25 Mbps MAX"),
+                curSet.maxBitrateMbps.toString()
+            ) { b -> callbacks.updateStreamSettings(curSet.copy(maxBitrateMbps = b.toIntOrNull() ?: 20)) }
+
+            addChipRow(
+                this,
+                "Rasio Layar & Filter Visual",
+                listOf("fit" to "16:9 Fit", "fill" to "Full Fill", "stretch" to "Stretch"),
+                curSet.aspectMode
+            ) { a -> callbacks.updateStreamSettings(curSet.copy(aspectMode = a)) }
+
+            addChipRow(
+                this,
+                "Preset Warna / Clarity",
+                listOf("normal" to "Normal", "clarity" to "Clarity", "night" to "Night", "vibrant" to "Vibrant"),
+                curSet.colorPreset
+            ) { p -> callbacks.updateStreamSettings(curSet.copy(colorPreset = p)) }
+
+            val toggleRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(10), 0, 0)
+            }
+            fun mkToggle(label: String, on: Boolean, onClick: () -> Unit): TextView = TextView(context).apply {
+                text = "$label: ${if (on) "ON" else "OFF"}"
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = GradientDrawable().apply {
+                    setColor(if (on) Color.parseColor("#3B22C55E") else Color.parseColor("#18FFFFFF"))
+                    cornerRadius = dp(11).toFloat()
+                    setStroke(dp(1), Color.parseColor(if (on) "#AA22C55E" else "#33FFFFFF"))
+                }
+                setOnClickListener {
+                    onClick()
+                    renderActiveTab(animate = false)
+                }
+            }
+            toggleRow.addView(mkToggle("Touch", curSet.touchEnabled) {
+                callbacks.updateStreamSettings(curSet.copy(touchEnabled = !curSet.touchEnabled))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            toggleRow.addView(mkToggle("Stats HUD", curSet.showStatsHud) {
+                callbacks.updateStreamSettings(curSet.copy(showStatsHud = !curSet.showStatsHud))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+            toggleRow.addView(mkToggle("Getar", curSet.hapticEnabled) {
+                callbacks.updateStreamSettings(curSet.copy(hapticEnabled = !curSet.hapticEnabled))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+            addView(toggleRow)
 
             val note = TextView(context).apply {
-                text = "Pengaturan bitrate, upscaler WebGL, jitter buffer, audio DSP & Touch Control tetap aktif penuh di xCloud Control Center saat game berjalan."
+                text = "Aktif saat ini: ${curSet.spoofBadge()} • Semua fitur ini diterapkan langsung di Native WebRTC Engine tanpa WebView."
                 setTextColor(Color.parseColor("#FF93A8C6"))
-                textSize = 11f
+                textSize = 10.5f
                 setPadding(0, dp(8), 0, 0)
             }
             addView(note)

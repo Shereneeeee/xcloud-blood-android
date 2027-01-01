@@ -42,10 +42,21 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
+data class StreamStats(
+    val fps: Int = 0,
+    val width: Int = 0,
+    val height: Int = 0,
+    val bitrateMbps: Double = 0.0,
+    val rttMs: Int = 0,
+    val packetLoss: Int = 0,
+    val codec: String = "-"
+)
+
 interface StreamStateListener {
     fun onStageChanged(stage: String, detail: String)
     fun onStreamConnected()
     fun onStreamFailed(reason: String)
+    fun onStatsUpdated(stats: StreamStats) {}
 }
 
 /**
@@ -120,7 +131,8 @@ class XboxStreamClient(
     private val context: Context,
     private val authState: XboxAuthState,
     private val renderer: SurfaceViewRenderer,
-    private val listener: StreamStateListener
+    private val listener: StreamStateListener,
+    private val streamSettings: StreamSettings = StreamSettings()
 ) {
     private val tag = "XboxStreamClient"
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -183,40 +195,9 @@ class XboxStreamClient(
     }
 
     private fun buildDeviceInfoHeader(): String {
-        return JSONObject().apply {
-            put("appInfo", JSONObject().apply {
-                put("env", JSONObject().apply {
-                    put("clientAppId", "www.xbox.com")
-                    put("clientAppType", "browser")
-                    put("clientAppVersion", "26.0.0")
-                    put("clientSdkVersion", "8.5.3")
-                    put("httpEnvironment", "prod")
-                    put("sdkInstallId", UUID.randomUUID().toString())
-                })
-            })
-            put("dev", JSONObject().apply {
-                put("hw", JSONObject().apply {
-                    put("make", "Microsoft")
-                    put("model", "unknown")
-                    put("sdktype", "web")
-                })
-                put("os", JSONObject().apply {
-                    put("name", "android")
-                    put("ver", android.os.Build.VERSION.RELEASE ?: "14")
-                    put("platform", "mobile")
-                })
-                put("displayInfo", JSONObject().apply {
-                    put("dimensions", JSONObject().apply {
-                        put("widthInPixels", 1920)
-                        put("heightInPixels", 1080)
-                    })
-                    put("pixelDensity", JSONObject().apply {
-                        put("dpiX", 2)
-                        put("dpiY", 2)
-                    })
-                })
-            })
-        }.toString()
+        val json = streamSettings.deviceInfoJson()
+        AppLogger.i(tag, "X-MS-Device-Info active: spoof=${streamSettings.spoofMode} os=${streamSettings.osNameForSession()} res=${streamSettings.targetResolution}")
+        return json
     }
 
     private fun configureGameAudio() {
@@ -319,7 +300,13 @@ class XboxStreamClient(
                         put("useIceConnection", false)
                         put("timezoneOffsetMinutes", tzOffsetMin)
                         put("sdkType", "web")
-                        put("osName", "android")
+                        put("osName", streamSettings.osNameForSession())
+                        if (streamSettings.isTizenSpoof()) {
+                            put("deviceModel", "SMART-TV-2022")
+                            put("firmwareVersion", "2020")
+                        } else if (streamSettings.spoofMode == "xbox_one") {
+                            put("deviceModel", "Xbox One")
+                        }
                     })
                     put("serverId", "")
                     put("fallbackRegionNames", fallbackRegions)
@@ -620,7 +607,8 @@ class XboxStreamClient(
                     }
                 } else if (track.kind() == MediaStreamTrack.AUDIO_TRACK_KIND && track is AudioTrack) {
                     remoteAudioTrack = track
-                    try { track.setEnabled(true) } catch (_: Exception) {}
+                    try { track.setEnabled(!streamSettings.audioMuted) } catch (_: Exception) {}
+                    AppLogger.i(tag, "Remote AudioTrack ready (muted=${streamSettings.audioMuted})")
                 }
             }
         }) ?: return fail("Gagal membuat PeerConnection")
@@ -910,13 +898,91 @@ class XboxStreamClient(
         }
     }
 
+    private fun mungeSdpOffer(rawSdp: String): String {
+        val maxKbps = (streamSettings.maxBitrateMbps.coerceIn(8, 25)) * 1000
+        val startKbps = (maxKbps * 0.75).toInt().coerceAtLeast(6000)
+        val minKbps = (maxKbps * 0.35).toInt().coerceAtLeast(2500)
+        val preferred = streamSettings.codec.lowercase()
+
+        val lines = rawSdp.replace("\r\n", "\n").split("\n").toMutableList()
+        var videoStart = -1
+        var videoEnd = lines.size
+        for (i in lines.indices) {
+            if (lines[i].startsWith("m=video ")) {
+                videoStart = i
+            } else if (videoStart != -1 && lines[i].startsWith("m=")) {
+                videoEnd = i
+                break
+            }
+        }
+        if (videoStart == -1) return rawSdp
+
+        if (preferred in listOf("h264", "vp9", "av1")) {
+            val targetName = when (preferred) {
+                "h264" -> "H264"
+                "vp9" -> "VP9"
+                else -> "AV1"
+            }
+            val codecMap = mutableMapOf<String, String>()
+            val rtxToApt = mutableMapOf<String, String>()
+            for (i in videoStart until videoEnd) {
+                val rm = Regex("^a=rtpmap:(\d+)\s+([^/\s]+)/", RegexOption.IGNORE_CASE).find(lines[i])
+                if (rm != null) codecMap[rm.groupValues[1]] = rm.groupValues[2].uppercase()
+                val fm = Regex("^a=fmtp:(\d+)\s+.*apt=(\d+)", RegexOption.IGNORE_CASE).find(lines[i])
+                if (fm != null) rtxToApt[fm.groupValues[1]] = fm.groupValues[2]
+            }
+            val mParts = lines[videoStart].split(" ").toMutableList()
+            if (mParts.size > 3) {
+                val header = mParts.take(3)
+                val pts = mParts.drop(3)
+                val preferredPts = mutableListOf<String>()
+                val otherPts = mutableListOf<String>()
+                for (pt in pts) {
+                    val cname = codecMap[pt] ?: ""
+                    val isTarget = cname == targetName || (cname == "RTX" && codecMap[rtxToApt[pt]] == targetName)
+                    if (isTarget) preferredPts.add(pt) else otherPts.add(pt)
+                }
+                if (preferredPts.isNotEmpty()) {
+                    lines[videoStart] = (header + preferredPts + otherPts).joinToString(" ")
+                    AppLogger.i(tag, "SDP codec prioritized: $targetName (${preferredPts.size} PTs)")
+                }
+            }
+        }
+
+        var hasBandwidth = false
+        for (i in videoStart until videoEnd) {
+            if (lines[i].startsWith("b=AS:")) {
+                lines[i] = "b=AS:$maxKbps"
+                hasBandwidth = true
+                break
+            }
+        }
+        if (!hasBandwidth) {
+            val insertAt = (videoStart + 1).coerceAtMost(lines.size)
+            lines.add(insertAt, "b=AS:$maxKbps")
+            videoEnd++
+        }
+        for (i in videoStart until videoEnd) {
+            if (lines[i].startsWith("a=fmtp:") && !lines[i].contains("apt=")) {
+                var line = lines[i]
+                if (!line.contains("x-google-max-bitrate=")) {
+                    line += ";x-google-min-bitrate=$minKbps;x-google-start-bitrate=$startKbps;x-google-max-bitrate=$maxKbps"
+                    lines[i] = line
+                }
+            }
+        }
+        AppLogger.i(tag, "SDP bitrate cap applied: max=${streamSettings.maxBitrateMbps}Mbps start=${startKbps / 1000}Mbps spoof=${streamSettings.spoofMode}")
+        return lines.joinToString("\r\n")
+    }
+
     private fun sendOfferAndPollAnswer(sdpOffer: String) {
-        emitStage("SDP", "Mengirim SDP offer ke server...")
+        emitStage("SDP", "Mengirim SDP offer (${streamSettings.spoofDisplayLabel()} • ${streamSettings.maxBitrateMbps} Mbps)...")
         thread {
             try {
+                val tunedOffer = mungeSdpOffer(sdpOffer)
                 val payload = JSONObject().apply {
                     put("messageType", "offer")
-                    put("sdp", sdpOffer)
+                    put("sdp", tunedOffer)
                     put("configuration", JSONObject().apply {
                         put("chatConfiguration", JSONObject().apply {
                             put("bytesPerSample", 2)
@@ -1108,40 +1174,88 @@ class XboxStreamClient(
 
     private var gamepadHeartbeatRunnable: Runnable? = null
     @Volatile private var activeButtonsMask: Int = 0
+    @Volatile private var activeLx: Int = 0
+    @Volatile private var activeLy: Int = 0
+    @Volatile private var activeRx: Int = 0
+    @Volatile private var activeRy: Int = 0
+    @Volatile private var activeLt: Int = 0
+    @Volatile private var activeRt: Int = 0
+
+    private var statsRunnable: Runnable? = null
+    private var prevBytesReceived: Long = -1L
+    private var prevStatsTsMs: Long = 0L
+
+    fun setMuted(muted: Boolean) {
+        try {
+            remoteAudioTrack?.setEnabled(!muted)
+            AppLogger.i(tag, "Audio muted=$muted")
+        } catch (_: Exception) {}
+    }
+
+    fun updateGamepadState(
+        buttonsMask: Int,
+        leftX: Int,
+        leftY: Int,
+        rightX: Int,
+        rightY: Int,
+        leftTrigger: Int,
+        rightTrigger: Int
+    ) {
+        activeButtonsMask = buttonsMask
+        activeLx = leftX.coerceIn(-32767, 32767)
+        activeLy = leftY.coerceIn(-32767, 32767)
+        activeRx = rightX.coerceIn(-32767, 32767)
+        activeRy = rightY.coerceIn(-32767, 32767)
+        activeLt = leftTrigger.coerceIn(0, 65535)
+        activeRt = rightTrigger.coerceIn(0, 65535)
+        sendGamepadReportNow()
+    }
 
     fun sendQuickButtonPress(buttonBit: Int) {
         if (stopped.get() || inputChannel?.state() != DataChannel.State.OPEN) return
         activeButtonsMask = activeButtonsMask or buttonBit
-        try {
-            inputChannel?.send(DataChannel.Buffer(buildGamepadReport(activeButtonsMask), true))
-        } catch (_: Exception) {}
+        sendGamepadReportNow()
         mainHandler.postDelayed({
             activeButtonsMask = activeButtonsMask and buttonBit.inv()
-            if (!stopped.get() && inputChannel?.state() == DataChannel.State.OPEN) {
-                try {
-                    inputChannel?.send(DataChannel.Buffer(buildGamepadReport(activeButtonsMask), true))
-                } catch (_: Exception) {}
-            }
+            sendGamepadReportNow()
         }, 120L)
     }
 
-    private fun buildGamepadReport(buttonsMask: Int): ByteBuffer {
-        // 14-byte LE header + 1B count + 23B gamepad frame = 38 bytes (Veyra-NRVideo spec)
+    private fun sendGamepadReportNow() {
+        if (stopped.get() || inputChannel?.state() != DataChannel.State.OPEN) return
+        try {
+            inputChannel?.send(
+                DataChannel.Buffer(
+                    buildGamepadReport(activeButtonsMask, activeLx, activeLy, activeRx, activeRy, activeLt, activeRt),
+                    true
+                )
+            )
+        } catch (_: Exception) {}
+    }
+
+    private fun buildGamepadReport(
+        buttonsMask: Int,
+        lx: Int,
+        ly: Int,
+        rx: Int,
+        ry: Int,
+        lt: Int,
+        rt: Int
+    ): ByteBuffer {
         val buf = ByteBuffer.allocate(38).order(ByteOrder.LITTLE_ENDIAN)
         buf.putShort(2.toShort()) // ReportGamepad
         buf.putInt(inputSequence.incrementAndGet())
         buf.putDouble(SystemClock.elapsedRealtime().toDouble())
         buf.put(1.toByte())       // gamepad count = 1
         buf.put(0.toByte())       // gamepad index = 0
-        buf.putShort(buttonsMask.toShort()) // buttons bitmask
-        buf.putShort(0.toShort()) // left stick X
-        buf.putShort(0.toShort()) // left stick Y
-        buf.putShort(0.toShort()) // right stick X
-        buf.putShort(0.toShort()) // right stick Y
-        buf.putShort(0.toShort()) // left trigger
-        buf.putShort(0.toShort()) // right trigger
+        buf.putShort((buttonsMask and 0xFFFF).toShort())
+        buf.putShort(lx.toShort())
+        buf.putShort(ly.toShort())
+        buf.putShort(rx.toShort())
+        buf.putShort(ry.toShort())
+        buf.putShort((lt and 0xFFFF).toShort())
+        buf.putShort((rt and 0xFFFF).toShort())
         buf.putInt(1)             // physicality = 1 (LE)
-        // virtualPhysicality = 1 (BE legacy)
         buf.put(0.toByte())
         buf.put(0.toByte())
         buf.put(0.toByte())
@@ -1155,24 +1269,106 @@ class XboxStreamClient(
         val r = object : Runnable {
             override fun run() {
                 if (stopped.get() || inputChannel?.state() != DataChannel.State.OPEN) return
-                try {
-                    inputChannel?.send(DataChannel.Buffer(buildGamepadReport(activeButtonsMask), true))
-                } catch (_: Exception) {}
-                mainHandler.postDelayed(this, 100L)
+                sendGamepadReportNow()
+                mainHandler.postDelayed(this, 33L)
             }
         }
         gamepadHeartbeatRunnable = r
-        mainHandler.postDelayed(r, 100L)
-        AppLogger.i(tag, "Gamepad heartbeat started (38B neutral frame @ 10Hz)")
+        mainHandler.postDelayed(r, 33L)
+        AppLogger.i(tag, "Gamepad heartbeat started (38B full analog frame @ ~30Hz)")
+        startStatsPolling()
     }
 
     private fun stopGamepadHeartbeat() {
         gamepadHeartbeatRunnable?.let { mainHandler.removeCallbacks(it) }
         gamepadHeartbeatRunnable = null
+        stopStatsPolling()
+    }
+
+    private fun startStatsPolling() {
+        stopStatsPolling()
+        val r = object : Runnable {
+            override fun run() {
+                if (stopped.get()) return
+                val pc = peerConnection ?: return
+                try {
+                    pc.getStats { report ->
+                        if (stopped.get()) return@getStats
+                        var fps = 0
+                        var w = 0
+                        var h = 0
+                        var bytesRecv = 0L
+                        var packetsLost = 0
+                        var rttMs = 0
+                        var codecId = ""
+                        val codecs = mutableMapOf<String, String>()
+                        for (s in report.statsMap.values) {
+                            when (s.type) {
+                                "codec" -> {
+                                    val mime = s.members["mimeType"]?.toString().orEmpty()
+                                    if (mime.startsWith("video/", true)) {
+                                        codecs[s.id] = mime.substringAfter("/").uppercase()
+                                    }
+                                }
+                                "inbound-rtp" -> {
+                                    val kind = s.members["kind"]?.toString() ?: s.members["mediaType"]?.toString()
+                                    if (kind == "video") {
+                                        fps = (s.members["framesPerSecond"] as? Number)?.toInt() ?: fps
+                                        w = (s.members["frameWidth"] as? Number)?.toInt() ?: w
+                                        h = (s.members["frameHeight"] as? Number)?.toInt() ?: h
+                                        bytesRecv = (s.members["bytesReceived"] as? Number)?.toLong() ?: bytesRecv
+                                        packetsLost = (s.members["packetsLost"] as? Number)?.toInt() ?: packetsLost
+                                        codecId = s.members["codecId"]?.toString().orEmpty()
+                                    }
+                                }
+                                "candidate-pair" -> {
+                                    val state = s.members["state"]?.toString()
+                                    val nominated = s.members["nominated"] as? Boolean ?: false
+                                    if (state == "succeeded" || nominated) {
+                                        val rttSec = (s.members["currentRoundTripTime"] as? Number)?.toDouble() ?: 0.0
+                                        if (rttSec > 0.0) rttMs = (rttSec * 1000.0).toInt()
+                                    }
+                                }
+                            }
+                        }
+                        val nowMs = SystemClock.elapsedRealtime()
+                        var mbps = 0.0
+                        if (prevBytesReceived >= 0L && bytesRecv >= prevBytesReceived && nowMs > prevStatsTsMs) {
+                            val deltaBytes = bytesRecv - prevBytesReceived
+                            val deltaSec = (nowMs - prevStatsTsMs) / 1000.0
+                            mbps = (deltaBytes * 8.0) / (deltaSec * 1_000_000.0)
+                        }
+                        prevBytesReceived = bytesRecv
+                        prevStatsTsMs = nowMs
+                        val codecName = codecs[codecId] ?: "-"
+                        mainHandler.post {
+                            if (!stopped.get()) {
+                                listener.onStatsUpdated(StreamStats(fps, w, h, mbps, rttMs, packetsLost, codecName))
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
+        statsRunnable = r
+        mainHandler.postDelayed(r, 1200L)
+    }
+
+    private fun stopStatsPolling() {
+        statsRunnable?.let { mainHandler.removeCallbacks(it) }
+        statsRunnable = null
+        prevBytesReceived = -1L
+        prevStatsTsMs = 0L
     }
 
     fun stop() {
         if (stopped.getAndSet(true)) return
+        try {
+            if (inputChannel?.state() == DataChannel.State.OPEN) {
+                inputChannel?.send(DataChannel.Buffer(buildGamepadReport(0, 0, 0, 0, 0, 0, 0), true))
+            }
+        } catch (_: Exception) {}
         stopGamepadHeartbeat()
         stopKeepAlive()
         handshakeTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -1306,6 +1502,10 @@ class XboxStreamClient(
                     setRequestProperty("x-gssv-client", "XboxComBrowser")
                     setRequestProperty("Origin", "https://www.xbox.com")
                     setRequestProperty("Referer", "https://www.xbox.com/")
+                    setRequestProperty("User-Agent", streamSettings.userAgent())
+                    if (streamSettings.regionIp.isNotBlank()) {
+                        setRequestProperty("X-Forwarded-For", streamSettings.regionIp)
+                    }
                     for ((k, v) in extraHeaders) {
                         setRequestProperty(k, v)
                     }
