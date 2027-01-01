@@ -201,79 +201,144 @@ class XboxCatalogClient(private val context: Context) {
         }
     }
 
-    fun fetchLiveCatalog(): List<XCloudGameItem> {
+    fun fetchLiveCatalog(authState: XboxAuthState? = null): List<XCloudGameItem> {
         val fallback = getCuratedFallbackCatalog()
         return try {
-            val siglUrl = "https://catalog.gamepass.com/sigls/v2?id=$SIGL_CLOUD_POPULAR&language=$LANG&market=$MARKET"
-            val siglText = getText(siglUrl)
-            val siglArr = JSONArray(siglText)
-            val ids = mutableListOf<String>()
-            for (i in 0 until siglArr.length()) {
-                val obj = siglArr.optJSONObject(i) ?: continue
-                val pid = obj.optString("id")
-                if (pid.isNotBlank()) ids.add(pid)
-                if (ids.size >= 36) break
-            }
-            if (ids.isEmpty()) return fallback
-            // Pastikan ID game kurasi (termasuk Fortnite) ikut diambil gambar sampul resminya
-            for (fb in fallback) {
-                if (ids.none { it.equals(fb.id, true) }) ids.add(0, fb.id)
-            }
-            val uniqueIds = ids.distinct().take(48)
-            val joined = uniqueIds.joinToString(",")
-            val metaUrl = "https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=$joined&market=$MARKET&languages=$LANG&MS-CV=DGU1mcuYo0WMMp+F.1"
-            val metaText = getText(metaUrl)
-            val metaObj = JSONObject(metaText)
-            val products = metaObj.optJSONArray("Products") ?: return fallback
+            val gssvProductToTitle = LinkedHashMap<String, String>()
+            var loadedFromGssv = false
 
-            val palette = listOf("#3B82F6", "#22C55E", "#EC4899", "#F59E0B", "#8B5CF6", "#06B6D4", "#EF4444")
-            val result = mutableListOf<XCloudGameItem>()
-
-            for (i in 0 until products.length()) {
-                val p = products.optJSONObject(i) ?: continue
-                val pid = p.optString("ProductId")
-                val lp = p.optJSONArray("LocalizedProperties")?.optJSONObject(0) ?: continue
-                val prodType = p.optString("ProductType", "").trim()
-                if (prodType.isNotBlank() && !prodType.equals("Game", ignoreCase = true)) continue
-                val title = lp.optString("ProductTitle").trim()
-                if (title.isBlank()) continue
-                val lowerTitle = title.lowercase()
-                val blocked = listOf(
-                    "pc manager", "gaming services", "xbox app", "companion",
-                    "runtime", "directx", "visual c++", "extension", "launcher",
-                    "soundtrack", "add-on", "dlc", "starter pack", "v-bucks",
-                    "currency", "coins", "bundle", "upgrade", "installer", "driver"
-                )
-                if (blocked.any { lowerTitle.contains(it) }) continue
-                val publisher = lp.optString("PublisherName", "Xbox").trim()
-                val props = p.optJSONObject("Properties")
-                val rawCat = props?.optString("Category", "").orEmpty()
-                val cat = mapCategory(rawCat, title, i)
-                val imgUrl = pickBestImageUrl(lp.optJSONArray("Images"))
-                val slug = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-                val badge = when (cat) {
-                    "Gratis" -> "FREE"
-                    "Baru" -> "BARU"
-                    "Populer" -> "POPULER"
-                    else -> cat.uppercase()
+            // 1. Jika sudah login, tarik daftar game ASLI yang tersedia di offering akun (GET /v2/titles)
+            if (authState != null && authState.signedIn && authState.gsToken.isNotBlank()) {
+                val baseHost = authState.regionBaseUri.trim().trimEnd('/').ifBlank {
+                    "https://xgpuweb.gssv-play-prod.xboxlive.com"
                 }
-                result.add(
-                    XCloudGameItem(
-                        id = pid,
-                        title = title,
-                        slug = slug,
-                        category = cat,
-                        publisher = publisher.ifBlank { "Xbox" },
-                        badge = badge,
-                        accentHex = palette[i % palette.size],
-                        imageUrl = imgUrl,
-                        launchUrl = "https://www.xbox.com/play/games/$slug/$pid"
-                    )
-                )
+                try {
+                    val gssvText = getText("$baseHost/v2/titles", authState.gsToken)
+                    val gssvArr = JSONObject(gssvText).optJSONArray("results") ?: JSONArray()
+                    val prioritized = mutableListOf<Pair<String, String>>()
+                    val others = mutableListOf<Pair<String, String>>()
+                    for (i in 0 until gssvArr.length()) {
+                        val item = gssvArr.optJSONObject(i) ?: continue
+                        val tid = item.optString("titleId").trim()
+                        val details = item.optJSONObject("details")
+                        val pid = details?.optString("productId").orEmpty().trim()
+                        val hasEnt = details?.optBoolean("hasEntitlement", false) == true
+                        if (pid.isNotBlank() && tid.isNotBlank()) {
+                            if (hasEnt) prioritized.add(pid to tid) else others.add(pid to tid)
+                        }
+                    }
+                    // Prioritaskan game dengan entitlement & Fortnite, lalu sisa library hingga 300 judul
+                    for (fb in fallback) {
+                        prioritized.firstOrNull { it.first.equals(fb.id, true) }?.let {
+                            gssvProductToTitle[it.first] = it.second
+                        }
+                    }
+                    for ((pid, tid) in prioritized) {
+                        if (!gssvProductToTitle.containsKey(pid)) gssvProductToTitle[pid] = tid
+                        if (gssvProductToTitle.size >= 300) break
+                    }
+                    if (gssvProductToTitle.size < 180) {
+                        for ((pid, tid) in others) {
+                            if (!gssvProductToTitle.containsKey(pid)) gssvProductToTitle[pid] = tid
+                            if (gssvProductToTitle.size >= 300) break
+                        }
+                    }
+                    loadedFromGssv = gssvProductToTitle.isNotEmpty()
+                    AppLogger.i(tag, "GSSV /v2/titles loaded: total=${gssvArr.length()} selected=${gssvProductToTitle.size} entitled=${prioritized.size}")
+                } catch (e: Exception) {
+                    AppLogger.w(tag, "GSSV /v2/titles catalog fallback to SIGL: ${e.message}")
+                }
+            }
+
+            // 2. Fallback / pelengkap dari SIGL Game Pass Cloud populer (hingga 120 game)
+            val orderedIds = mutableListOf<String>()
+            if (loadedFromGssv) {
+                orderedIds.addAll(gssvProductToTitle.keys)
+            } else {
+                val siglUrl = "https://catalog.gamepass.com/sigls/v2?id=$SIGL_CLOUD_POPULAR&language=$LANG&market=$MARKET"
+                val siglText = getText(siglUrl)
+                val siglArr = JSONArray(siglText)
+                for (i in 0 until siglArr.length()) {
+                    val obj = siglArr.optJSONObject(i) ?: continue
+                    val pid = obj.optString("id").trim()
+                    if (pid.isNotBlank()) orderedIds.add(pid)
+                    if (orderedIds.size >= 120) break
+                }
+                for (fb in fallback) {
+                    if (orderedIds.none { it.equals(fb.id, true) }) orderedIds.add(0, fb.id)
+                }
+            }
+            if (orderedIds.isEmpty()) return fallback
+
+            // 3. Batch-hydrate judul, kategori, publisher & artwork (60 ID per request)
+            val palette = listOf("#3B82F6", "#22C55E", "#EC4899", "#F59E0B", "#8B5CF6", "#06B6D4", "#EF4444")
+            val blocked = listOf(
+                "pc manager", "gaming services", "xbox app", "companion",
+                "runtime", "directx", "visual c++", "extension", "launcher",
+                "soundtrack", "add-on", "dlc", "starter pack", "v-bucks",
+                "currency", "coins", "upgrade", "installer", "driver"
+            )
+            val result = mutableListOf<XCloudGameItem>()
+            val seenTitles = HashSet<String>()
+            val batches = orderedIds.distinct().chunked(50)
+            var idx = 0
+
+            for (batch in batches) {
+                try {
+                    val joined = batch.joinToString(",")
+                    val metaUrl = "https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=$joined&market=$MARKET&languages=$LANG&MS-CV=DGU1mcuYo0WMMp+F.1"
+                    val metaText = getText(metaUrl)
+                    val products = JSONObject(metaText).optJSONArray("Products") ?: continue
+                    for (i in 0 until products.length()) {
+                        val p = products.optJSONObject(i) ?: continue
+                        val pid = p.optString("ProductId").trim()
+                        val lp = p.optJSONArray("LocalizedProperties")?.optJSONObject(0) ?: continue
+                        val prodType = p.optString("ProductType", "").trim()
+                        if (prodType.isNotBlank() && !prodType.equals("Game", ignoreCase = true)) continue
+                        val title = lp.optString("ProductTitle").trim()
+                        if (title.isBlank()) continue
+                        val lowerTitle = title.lowercase()
+                        if (blocked.any { lowerTitle.contains(it) }) continue
+                        if (!seenTitles.add(lowerTitle)) continue
+
+                        val gssvTid = gssvProductToTitle[pid]
+                        val launchId = gssvTid ?: pid
+                        val publisher = lp.optString("PublisherName", "Xbox").trim()
+                        val rawCat = p.optJSONObject("Properties")?.optString("Category", "").orEmpty()
+                        val cat = mapCategory(rawCat, title, idx)
+                        val imgUrl = pickBestImageUrl(lp.optJSONArray("Images"))
+                        val slug = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                        val badge = when {
+                            gssvTid != null && cat == "Gratis" -> "FREE • CLOUD"
+                            gssvTid != null -> "SIAP MAIN"
+                            cat == "Gratis" -> "FREE"
+                            cat == "Baru" -> "BARU"
+                            cat == "Populer" -> "POPULER"
+                            else -> cat.uppercase()
+                        }
+                        result.add(
+                            XCloudGameItem(
+                                id = launchId,
+                                title = title,
+                                slug = slug,
+                                category = cat,
+                                publisher = publisher.ifBlank { "Xbox" },
+                                badge = badge,
+                                accentHex = palette[idx % palette.size],
+                                imageUrl = imgUrl,
+                                launchUrl = "https://www.xbox.com/play/games/$slug/$pid"
+                            )
+                        )
+                        idx++
+                    }
+                } catch (e: Exception) {
+                    AppLogger.w(tag, "Catalog batch warn: ${e.message}")
+                }
             }
 
             if (result.size >= 4) {
                 saveCatalogCache(result)
+                AppLogger.i(tag, "Live catalog ready: ${result.size} playable games (fromGssv=$loadedFromGssv)")
                 result
             } else {
                 fallback
@@ -375,12 +440,15 @@ class XboxCatalogClient(private val context: Context) {
         }
     }
 
-    private fun getText(urlStr: String): String {
+    private fun getText(urlStr: String, bearerToken: String? = null): String {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 8000
-            readTimeout = 10000
+            readTimeout = 12000
             setRequestProperty("Accept", "application/json")
+            if (!bearerToken.isNullOrBlank()) {
+                setRequestProperty("Authorization", "Bearer $bearerToken")
+            }
         }
         val code = conn.responseCode
         val text = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
