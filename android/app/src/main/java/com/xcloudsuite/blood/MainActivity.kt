@@ -57,6 +57,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 import org.json.JSONObject
+import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 import java.io.File
 import java.io.FileOutputStream
@@ -478,7 +479,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta15"
+            override fun getAppVersion(): String = "8.0.0-beta16"
         })
         root.addView(
             nativeShell.rootView,
@@ -741,13 +742,22 @@ class MainActivity : AppCompatActivity() {
         fluidBgView.stop()
         fluidBgView.visibility = View.GONE
 
-        val renderer = SurfaceViewRenderer(this)
+        val renderer = SurfaceViewRenderer(this).apply {
+            setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+            setEnableHardwareScaler(true)
+            setOnClickListener {
+                val show = nativeStreamHud.visibility != View.VISIBLE
+                nativeStreamHud.visibility = if (show) View.VISIBLE else View.GONE
+            }
+        }
+        nativeStreamSurfaceContainer.setBackgroundColor(Color.BLACK)
         nativeStreamSurfaceContainer.removeAllViews()
         nativeStreamSurfaceContainer.addView(
             renderer,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
             )
         )
         nativeStreamStatusTv.text = "SESSION • ${game.title}"
@@ -779,7 +789,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
         activeStreamClient = client
-        client.start(game.id, preferF2p = isF2p)
+        client.start(game.id, preferF2p = isF2p, gameTitle = game.title)
     }
 
     private fun exitNativeStream(returnToHome: Boolean) {
@@ -2824,7 +2834,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta15"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta16"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -2855,7 +2865,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta15")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta16")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -2865,7 +2875,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta15")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta16")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {

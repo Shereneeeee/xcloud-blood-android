@@ -215,7 +215,7 @@ class XboxStreamClient(
         }
     }
 
-    fun start(productIdOrTitleId: String, preferF2p: Boolean = false) {
+    fun start(productIdOrTitleId: String, preferF2p: Boolean = false, gameTitle: String = "") {
         stopped.set(false)
         sdpPosted.set(false)
         handshakeSent.set(false)
@@ -264,7 +264,7 @@ class XboxStreamClient(
                     activeOffering = cand.offering
                     activeGsToken = cand.gsToken
                     baseHost = cand.baseHost
-                    val found = lookupGssvTitleId(productIdOrTitleId, cand.offering, cand.baseHost, cand.gsToken)
+                    val found = lookupGssvTitleId(productIdOrTitleId, cand.offering, cand.baseHost, cand.gsToken, gameTitle)
                     if (found != null) {
                         resolvedTitleId = found
                         AppLogger.i(tag, "Matched $productIdOrTitleId -> $resolvedTitleId in offering=${cand.offering} @ ${cand.baseHost}")
@@ -830,6 +830,7 @@ class XboxStreamClient(
             try {
                 inputChannel?.send(DataChannel.Buffer(meta, true))
                 AppLogger.i(tag, "Init[3/3]: sent ReportClientMetadata (15B)")
+                startGamepadHeartbeat()
             } catch (e: Exception) {
                 AppLogger.w(tag, "clientMetadata send warn: ${e.message}")
             }
@@ -1091,8 +1092,57 @@ class XboxStreamClient(
         keepAliveRunnable = null
     }
 
+    private var gamepadHeartbeatRunnable: Runnable? = null
+
+    private fun buildNeutralGamepadReport(): ByteBuffer {
+        // 14-byte LE header + 1B count + 23B gamepad frame = 38 bytes (Veyra-NRVideo spec)
+        val buf = ByteBuffer.allocate(38).order(ByteOrder.LITTLE_ENDIAN)
+        buf.putShort(2.toShort()) // ReportGamepad
+        buf.putInt(inputSequence.incrementAndGet())
+        buf.putDouble(SystemClock.elapsedRealtime().toDouble())
+        buf.put(1.toByte())       // gamepad count = 1
+        buf.put(0.toByte())       // gamepad index = 0
+        buf.putShort(0.toShort()) // buttons = 0
+        buf.putShort(0.toShort()) // left stick X
+        buf.putShort(0.toShort()) // left stick Y
+        buf.putShort(0.toShort()) // right stick X
+        buf.putShort(0.toShort()) // right stick Y
+        buf.putShort(0.toShort()) // left trigger
+        buf.putShort(0.toShort()) // right trigger
+        buf.putInt(1)             // physicality = 1 (LE)
+        // virtualPhysicality = 1 (BE legacy)
+        buf.put(0.toByte())
+        buf.put(0.toByte())
+        buf.put(0.toByte())
+        buf.put(1.toByte())
+        buf.flip()
+        return buf
+    }
+
+    private fun startGamepadHeartbeat() {
+        stopGamepadHeartbeat()
+        val r = object : Runnable {
+            override fun run() {
+                if (stopped.get() || inputChannel?.state() != DataChannel.State.OPEN) return
+                try {
+                    inputChannel?.send(DataChannel.Buffer(buildNeutralGamepadReport(), true))
+                } catch (_: Exception) {}
+                mainHandler.postDelayed(this, 100L)
+            }
+        }
+        gamepadHeartbeatRunnable = r
+        mainHandler.postDelayed(r, 100L)
+        AppLogger.i(tag, "Gamepad heartbeat started (38B neutral frame @ 10Hz)")
+    }
+
+    private fun stopGamepadHeartbeat() {
+        gamepadHeartbeatRunnable?.let { mainHandler.removeCallbacks(it) }
+        gamepadHeartbeatRunnable = null
+    }
+
     fun stop() {
         if (stopped.getAndSet(true)) return
+        stopGamepadHeartbeat()
         stopKeepAlive()
         handshakeTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         handshakeTimeoutRunnable = null
@@ -1138,34 +1188,61 @@ class XboxStreamClient(
         mainHandler.post { if (!stopped.get()) listener.onStreamFailed(reason) }
     }
 
-    private fun lookupGssvTitleId(inputId: String, offering: String, host: String, token: String): String? {
+    private fun normalizeTitleKey(raw: String): String =
+        raw.lowercase().replace(Regex("[^a-z0-9]"), "")
+
+    private fun lookupGssvTitleId(inputId: String, offering: String, host: String, token: String, gameTitle: String = ""): String? {
         val target = inputId.trim().uppercase()
+        val normName = normalizeTitleKey(gameTitle)
         val cacheKey = "$offering|$host"
-        WebRtcEngine.titleLookupCache[cacheKey]?.get(target)?.let { cached ->
-            AppLogger.d(tag, "Cache hit: $inputId -> $cached ($offering)")
-            return cached
+        WebRtcEngine.titleLookupCache[cacheKey]?.let { cachedMap ->
+            cachedMap[target]?.let { cached ->
+                AppLogger.d(tag, "Cache hit: $inputId -> $cached ($offering)")
+                return cached
+            }
+            if (normName.length >= 4) {
+                cachedMap["NAME:$normName"]?.let { cached ->
+                    AppLogger.d(tag, "Cache hit by name '$gameTitle' -> $cached ($offering)")
+                    return cached
+                }
+            }
         }
         return try {
             val res = httpJson("GET", "$host/v2/titles", null, tokenOverride = token, retryOnTransient = true)
             val arr = res.optJSONArray("results") ?: JSONArray()
-            val map = HashMap<String, String>(arr.length() * 2)
+            val map = HashMap<String, String>(arr.length() * 3)
             val samples = mutableListOf<String>()
+            var fuzzyMatched: String? = null
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
                 val tid = item.optString("titleId")
-                val pid = item.optJSONObject("details")?.optString("productId").orEmpty()
+                val details = item.optJSONObject("details")
+                val pid = details?.optString("productId").orEmpty()
+                val xtid = details?.optString("xboxTitleId").orEmpty()
                 if (tid.isNotBlank()) {
                     map[tid.uppercase()] = tid
+                    val normTid = normalizeTitleKey(tid)
+                    if (normTid.isNotBlank()) map["NAME:$normTid"] = tid
                     if (pid.isNotBlank()) map[pid.uppercase()] = tid
+                    if (xtid.isNotBlank()) map[xtid.uppercase()] = tid
+                    if (fuzzyMatched == null && normName.length >= 4) {
+                        if (normTid == normName || (normName.contains("warzone") && normTid.contains("warzone"))) {
+                            fuzzyMatched = tid
+                        } else if (normTid.length >= 5 && (normName.contains(normTid) || normTid.contains(normName))) {
+                            fuzzyMatched = tid
+                        }
+                    }
                     if (samples.size < 5) samples.add("$tid($pid)")
                 }
             }
             if (map.isNotEmpty()) {
                 WebRtcEngine.titleLookupCache[cacheKey] = map
             }
-            val matched = map[target]
+            val matched = map[target] ?: (if (normName.length >= 4) map["NAME:$normName"] else null) ?: fuzzyMatched
             if (matched == null) {
-                AppLogger.w(tag, "Title $inputId not found in $host/v2/titles (total=${arr.length()}, samples=${samples.joinToString()})")
+                AppLogger.w(tag, "Title $inputId ('$gameTitle') not found in $host/v2/titles (total=${arr.length()}, samples=${samples.joinToString()})")
+            } else if (map[target] == null) {
+                AppLogger.i(tag, "Fuzzy matched '$gameTitle' ($inputId) -> $matched in $offering")
             }
             matched
         } catch (e: Exception) {
