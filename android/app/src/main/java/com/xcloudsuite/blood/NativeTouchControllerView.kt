@@ -188,7 +188,7 @@ class NativeTouchControllerView(
         val shoulderH = (h * 0.044f * sc).coerceIn(18f, h * 0.056f)
 
         val utilW = (w * 0.040f * sc).coerceIn(30f, w * 0.055f)
-        val utilH = (h * 0.035f * sc).coerceIn(14f, h * 0.044f)
+        val utilH = (h * 0.030f * sc).coerceIn(13f, h * 0.038f)
 
         val clickW = (w * 0.030f * sc).coerceIn(22f, w * 0.042f)
         val clickH = (h * 0.032f * sc).coerceIn(14f, h * 0.042f)
@@ -203,9 +203,9 @@ class NativeTouchControllerView(
                 "L3" -> { b.cx = w * 0.088f; b.cy = h * 0.425f; b.rx = clickW; b.ry = clickH }
                 "R3" -> { b.cx = w * 0.912f; b.cy = h * 0.425f; b.rx = clickW; b.ry = clickH }
 
-                "VIEW" -> { b.cx = w * 0.405f; b.cy = h * 0.915f; b.rx = utilW; b.ry = utilH }
-                "NEXUS" -> { b.cx = w * 0.500f; b.cy = h * 0.915f; b.rx = utilW * 1.08f; b.ry = utilH * 1.06f }
-                "MENU" -> { b.cx = w * 0.595f; b.cy = h * 0.915f; b.rx = utilW; b.ry = utilH }
+                "VIEW" -> { b.cx = w * 0.405f; b.cy = h * 0.932f; b.rx = utilW; b.ry = utilH }
+                "NEXUS" -> { b.cx = w * 0.500f; b.cy = h * 0.932f; b.rx = utilW * 1.08f; b.ry = utilH * 1.06f }
+                "MENU" -> { b.cx = w * 0.595f; b.cy = h * 0.932f; b.rx = utilW; b.ry = utilH }
 
                 "Y" -> { b.cx = faceCx; b.cy = faceCy - faceSpread; b.rx = faceR; b.ry = faceR }
                 "X" -> { b.cx = faceCx - faceSpread; b.cy = faceCy; b.rx = faceR; b.ry = faceR }
@@ -259,24 +259,39 @@ class NativeTouchControllerView(
     }
 
     private fun drawDpad(canvas: Canvas, alphaBase: Int, activeMask: Int) {
-        val armW = dpadRadius * 0.40f
-        val armLen = dpadRadius
-        val bgAlpha = (alphaBase * 0.50f).toInt().coerceIn(36, 150)
+        val armW = dpadRadius * 0.33f
+        val innerGap = dpadRadius * 0.36f
+        val outerLen = dpadRadius * 1.04f
+        val bgAlpha = (alphaBase * 0.52f).toInt().coerceIn(40, 155)
 
-        fun drawArm(left: Float, top: Float, right: Float, bottom: Float, pressed: Boolean) {
-            fillPaint.color = if (pressed) Color.argb((alphaBase + 45).coerceAtMost(240), 70, 175, 255)
-            else Color.argb(bgAlpha, 24, 30, 44)
+        // Subtle center hub
+        fillPaint.color = Color.argb((bgAlpha * 0.72f).toInt(), 18, 24, 36)
+        canvas.drawCircle(dpadCx, dpadCy, innerGap * 0.88f, fillPaint)
+        strokePaint.strokeWidth = 1.4f
+        strokePaint.color = Color.argb((alphaBase * 0.45f).toInt().coerceIn(36, 130), 255, 255, 255)
+        canvas.drawCircle(dpadCx, dpadCy, innerGap * 0.88f, strokePaint)
+
+        fun drawPaddle(left: Float, top: Float, right: Float, bottom: Float, arrow: String, pressed: Boolean) {
+            fillPaint.color = if (pressed) Color.argb((alphaBase + 52).coerceAtMost(245), 60, 165, 255)
+            else Color.argb(bgAlpha, 26, 32, 46)
             strokePaint.strokeWidth = if (pressed) 2.5f else 1.5f
-            strokePaint.color = Color.argb((alphaBase * 0.65f).toInt().coerceIn(45, 165), 255, 255, 255)
+            strokePaint.color = Color.argb(if (pressed) 240 else (alphaBase * 0.68f).toInt().coerceIn(48, 175), 255, 255, 255)
             tmpRect.set(left, top, right, bottom)
-            canvas.drawRoundRect(tmpRect, armW * 0.35f, armW * 0.35f, fillPaint)
-            canvas.drawRoundRect(tmpRect, armW * 0.35f, armW * 0.35f, strokePaint)
+            canvas.drawRoundRect(tmpRect, armW * 0.36f, armW * 0.36f, fillPaint)
+            canvas.drawRoundRect(tmpRect, armW * 0.36f, armW * 0.36f, strokePaint)
+
+            textPaint.textSize = (armW * 0.92f).coerceAtLeast(16f)
+            textPaint.color = Color.argb(if (pressed) 255 else (alphaBase * 0.88f).toInt().coerceIn(80, 220), 235, 244, 255)
+            val fm = textPaint.fontMetrics
+            val cx = (left + right) * 0.5f
+            val cy = (top + bottom) * 0.5f - (fm.ascent + fm.descent) * 0.5f
+            canvas.drawText(arrow, cx, cy, textPaint)
         }
 
-        drawArm(dpadCx - armW, dpadCy - armLen, dpadCx + armW, dpadCy - armW * 0.18f, (activeMask and BTN_DPAD_UP) != 0)
-        drawArm(dpadCx - armW, dpadCy + armW * 0.18f, dpadCx + armW, dpadCy + armLen, (activeMask and BTN_DPAD_DOWN) != 0)
-        drawArm(dpadCx - armLen, dpadCy - armW, dpadCx - armW * 0.18f, dpadCy + armW, (activeMask and BTN_DPAD_LEFT) != 0)
-        drawArm(dpadCx + armW * 0.18f, dpadCy - armW, dpadCx + armLen, dpadCy + armW, (activeMask and BTN_DPAD_RIGHT) != 0)
+        drawPaddle(dpadCx - armW, dpadCy - outerLen, dpadCx + armW, dpadCy - innerGap, "▲", (activeMask and BTN_DPAD_UP) != 0)
+        drawPaddle(dpadCx - armW, dpadCy + innerGap, dpadCx + armW, dpadCy + outerLen, "▼", (activeMask and BTN_DPAD_DOWN) != 0)
+        drawPaddle(dpadCx - outerLen, dpadCy - armW, dpadCx - innerGap, dpadCy + armW, "◀", (activeMask and BTN_DPAD_LEFT) != 0)
+        drawPaddle(dpadCx + innerGap, dpadCy - armW, dpadCx + outerLen, dpadCy + armW, "▶", (activeMask and BTN_DPAD_RIGHT) != 0)
     }
 
     private fun drawStick(

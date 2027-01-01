@@ -489,7 +489,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta21"
+            override fun getAppVersion(): String = "8.0.0-beta22"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
@@ -785,38 +785,37 @@ class MainActivity : AppCompatActivity() {
         var lastVideoW = 1920
         var lastVideoH = 1080
         fun applyAspectToRenderer(mode: String) {
-            val cw = nativeStreamSurfaceContainer.width.toFloat()
-            val ch = nativeStreamSurfaceContainer.height.toFloat()
-            renderer.layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                Gravity.CENTER
-            )
+            val cw = nativeStreamSurfaceContainer.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+            val ch = nativeStreamSurfaceContainer.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+            val videoAspect = if (lastVideoW > 0 && lastVideoH > 0) lastVideoW.toFloat() / lastVideoH.toFloat() else (16f / 9f)
+            val screenAspect = cw.toFloat() / ch.toFloat().coerceAtLeast(1f)
+
+            val fitW: Int
+            val fitH: Int
+            if (screenAspect > videoAspect) {
+                fitH = ch
+                fitW = (ch * videoAspect).toInt().coerceAtLeast(1)
+            } else {
+                fitW = cw
+                fitH = (cw / videoAspect).toInt().coerceAtLeast(1)
+            }
+
             when (mode) {
                 "fill" -> {
                     renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                    renderer.layoutParams = FrameLayout.LayoutParams(cw, ch, Gravity.CENTER)
                     renderer.scaleX = 1f
                     renderer.scaleY = 1f
                 }
                 "stretch" -> {
                     renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                    if (cw > 0f && ch > 0f && lastVideoW > 0 && lastVideoH > 0) {
-                        val screenAspect = cw / ch
-                        val videoAspect = lastVideoW.toFloat() / lastVideoH.toFloat()
-                        if (screenAspect > videoAspect) {
-                            renderer.scaleX = screenAspect / videoAspect
-                            renderer.scaleY = 1f
-                        } else {
-                            renderer.scaleX = 1f
-                            renderer.scaleY = videoAspect / screenAspect
-                        }
-                    } else {
-                        renderer.scaleX = 1f
-                        renderer.scaleY = 1f
-                    }
+                    renderer.layoutParams = FrameLayout.LayoutParams(fitW, fitH, Gravity.CENTER)
+                    renderer.scaleX = cw.toFloat() / fitW.toFloat()
+                    renderer.scaleY = ch.toFloat() / fitH.toFloat()
                 }
                 else -> {
                     renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                    renderer.layoutParams = FrameLayout.LayoutParams(fitW, fitH, Gravity.CENTER)
                     renderer.scaleX = 1f
                     renderer.scaleY = 1f
                 }
@@ -837,6 +836,9 @@ class MainActivity : AppCompatActivity() {
             )
         )
         renderer.post { applyAspectToRenderer(cfg.aspectMode) }
+        nativeStreamSurfaceContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (activeStreamClient != null) applyAspectToRenderer(cfg.aspectMode)
+        }
 
         val colorVeil = View(this).apply {
             isClickable = false
@@ -3143,7 +3145,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta21"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta22"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
