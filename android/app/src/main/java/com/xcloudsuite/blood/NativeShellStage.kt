@@ -2,7 +2,13 @@ package com.xcloudsuite.blood
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -83,6 +89,350 @@ class NativeShellStage(
     private var games: List<XCloudGameItem> = catalogClient.loadCachedCatalog()
 
     private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+
+    private val revealRect = Rect()
+    private val revealTargets = mutableListOf<View>()
+
+    private fun prepareCardForReveal(v: View) {
+        v.alpha = 0f
+        v.translationY = dp(20).toFloat()
+        v.scaleX = 0.92f
+        v.scaleY = 0.92f
+        v.tag = "reveal_pending"
+        revealTargets.add(v)
+    }
+
+    private fun runRevealPass(container: View) {
+        var stagger = 0
+        val it = revealTargets.iterator()
+        while (it.hasNext()) {
+            val v = it.next()
+            if (v.tag != "reveal_pending" || !v.isAttachedToWindow) {
+                if (!v.isAttachedToWindow && v.parent == null) it.remove()
+                continue
+            }
+            if (v.getGlobalVisibleRect(revealRect) && revealRect.height() > dp(8) && revealRect.width() > dp(8)) {
+                v.tag = "revealed"
+                val delay = (stagger.coerceAtMost(6) * 28L)
+                stagger++
+                v.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(290L)
+                    .setInterpolator(DecelerateInterpolator(1.9f))
+                    .start()
+                it.remove()
+            }
+        }
+    }
+
+    private fun attachScrollReveal(scrollView: View) {
+        scrollView.viewTreeObserver.addOnScrollChangedListener {
+            runRevealPass(scrollView)
+        }
+        scrollView.post { runRevealPass(scrollView) }
+        scrollView.postDelayed({ runRevealPass(scrollView) }, 220L)
+    }
+
+    private fun openSelectionDrawer(
+        title: String,
+        subtitle: String,
+        options: List<Triple<String, String, String>>, // value, label, sublabel
+        activeValue: String,
+        onSelect: (String, String) -> Unit
+    ) {
+        val scrim = FrameLayout(context).apply {
+            setBackgroundColor(Color.parseColor("#AA020612"))
+            isClickable = true
+            isFocusable = true
+            alpha = 0f
+        }
+        val sheet = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(20))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F50B1324"))
+                cornerRadii = floatArrayOf(
+                    dp(24).toFloat(), dp(24).toFloat(),
+                    dp(24).toFloat(), dp(24).toFloat(),
+                    0f, 0f, 0f, 0f
+                )
+                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
+            }
+            translationY = dp(320).toFloat()
+        }
+
+        fun closeDrawer(after: (() -> Unit)? = null) {
+            sheet.animate()
+                .translationY(dp(340).toFloat())
+                .setDuration(210L)
+                .setInterpolator(DecelerateInterpolator(1.6f))
+                .start()
+            scrim.animate()
+                .alpha(0f)
+                .setDuration(210L)
+                .withEndAction {
+                    rootView.removeView(scrim)
+                    after?.invoke()
+                }
+                .start()
+        }
+
+        // Drag handle pill
+        val handle = View(context).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#55FFFFFF"))
+                cornerRadius = dp(3).toFloat()
+            }
+        }
+        sheet.addView(handle, LinearLayout.LayoutParams(dp(44), dp(4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(12)
+        })
+
+        val headerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val hdrTextCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        hdrTextCol.addView(TextView(context).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            textSize = 16.5f
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        hdrTextCol.addView(TextView(context).apply {
+            text = subtitle
+            setTextColor(Color.parseColor("#FF93A8C6"))
+            textSize = 11.5f
+            setPadding(0, dp(2), 0, 0)
+        })
+        headerRow.addView(hdrTextCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val closeBtn = TextView(context).apply {
+            text = "✕"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#26FFFFFF"))
+                cornerRadius = dp(16).toFloat()
+            }
+            setOnClickListener { closeDrawer() }
+        }
+        headerRow.addView(closeBtn, LinearLayout.LayoutParams(dp(32), dp(32)))
+        sheet.addView(headerRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+
+        val listScroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
+        val listCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val accent = accentColorInt()
+        for ((value, label, sub) in options) {
+            val active = (value == activeValue)
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = GradientDrawable().apply {
+                    setColor(
+                        if (active) Color.argb(95, Color.red(accent), Color.green(accent), Color.blue(accent))
+                        else Color.parseColor("#18FFFFFF")
+                    )
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(1), Color.parseColor(if (active) "#AAFFFFFF" else "#22FFFFFF"))
+                }
+                setOnClickListener {
+                    closeDrawer { onSelect(value, label) }
+                }
+            }
+            val txtCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            txtCol.addView(TextView(context).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                textSize = 13.5f
+                typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            })
+            if (sub.isNotBlank()) {
+                txtCol.addView(TextView(context).apply {
+                    text = sub
+                    setTextColor(Color.parseColor(if (active) "#FFDCEBFF" else "#FF8FA4C0"))
+                    textSize = 11f
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }
+            row.addView(txtCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(context).apply {
+                text = if (active) "✓" else "○"
+                setTextColor(if (active) Color.parseColor("#FF86EFAC") else Color.parseColor("#66FFFFFF"))
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            listCol.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) })
+        }
+        listScroll.addView(listCol)
+        sheet.addView(listScroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(260)
+        ))
+
+        scrim.setOnClickListener { closeDrawer() }
+        scrim.addView(sheet, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM
+        ))
+        rootView.addView(scrim, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        scrim.animate().alpha(1f).setDuration(200L).start()
+        sheet.animate()
+            .translationY(0f)
+            .setDuration(260L)
+            .setInterpolator(DecelerateInterpolator(2.1f))
+            .start()
+    }
+
+    private fun buildDrawerTriggerRow(title: String, subtitle: String, activeLabel: String, onClick: () -> Unit): LinearLayout {
+        val accent = accentColorInt()
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#20FFFFFF"))
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
+            setOnClickListener { onClick() }
+        }
+        val left = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        left.addView(TextView(context).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        left.addView(TextView(context).apply {
+            text = subtitle
+            setTextColor(Color.parseColor("#FF93A8C6"))
+            textSize = 11f
+            setPadding(0, dp(2), 0, 0)
+        })
+        row.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val pill = TextView(context).apply {
+            text = "$activeLabel  ▾"
+            setTextColor(Color.WHITE)
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#66FFFFFF"))
+            }
+        }
+        row.addView(pill, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { leftMargin = dp(10) })
+        return row
+    }
+
+    private fun buildThemeMiniPreview(themeId: String): View = object : View(context) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
+        override fun onDraw(c: Canvas) {
+            val w = width.toFloat(); val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            when (themeId) {
+                "cybergrid" -> {
+                    p.shader = LinearGradient(0f, 0f, 0f, h, Color.parseColor("#0A0318"), Color.parseColor("#1D0B38"), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, p)
+                    p.shader = null
+                    // Horizon glow sun
+                    p.color = Color.parseColor("#CCEC4899")
+                    c.drawCircle(w * 0.5f, h * 0.44f, h * 0.24f, p)
+                    // 3D perspective grid lines
+                    p.color = Color.parseColor("#AA22D3EE")
+                    p.strokeWidth = 2f
+                    val hy = h * 0.52f
+                    for (k in 0..5) {
+                        val fy = hy + (h - hy) * (k / 5f) * (k / 5f)
+                        c.drawLine(0f, fy, w, fy, p)
+                    }
+                    for (k in -4..4) {
+                        c.drawLine(w * 0.5f + k * w * 0.04f, hy, w * 0.5f + k * w * 0.22f, h, p)
+                    }
+                    p.color = Color.parseColor("#FFF472B6")
+                    p.strokeWidth = 3f
+                    c.drawLine(0f, hy, w, hy, p)
+                }
+                "starfield" -> {
+                    p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#02040A"), Color.parseColor("#0B162C"), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, p)
+                    p.shader = null
+                    val cx = w * 0.5f; val cy = h * 0.5f
+                    p.color = Color.parseColor("#5538BDF8")
+                    p.style = Paint.Style.STROKE; p.strokeWidth = 2f
+                    c.drawCircle(cx, cy, h * 0.26f, p)
+                    p.style = Paint.Style.FILL
+                    val angles = floatArrayOf(0.2f, 0.8f, 1.5f, 2.2f, 2.9f, 3.6f, 4.4f, 5.1f, 5.8f, 0.55f, 1.9f, 3.25f)
+                    p.strokeWidth = 2.5f
+                    for ((i, a) in angles.withIndex()) {
+                        val r1 = h * (0.14f + (i % 3) * 0.14f)
+                        val r2 = r1 + h * 0.28f
+                        p.color = if (i % 2 == 0) Color.parseColor("#DDE0F2FE") else Color.parseColor("#AA38BDF8")
+                        c.drawLine(
+                            cx + kotlin.math.cos(a) * r1, cy + kotlin.math.sin(a) * r1,
+                            cx + kotlin.math.cos(a) * r2, cy + kotlin.math.sin(a) * r2, p
+                        )
+                    }
+                }
+                "ember" -> {
+                    p.shader = LinearGradient(0f, 0f, 0f, h, Color.parseColor("#110404"), Color.parseColor("#3B0A0A"), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, p)
+                    p.shader = null
+                    // Warm bottom glow
+                    p.color = Color.parseColor("#88EF4444")
+                    c.drawCircle(w * 0.35f, h * 0.95f, h * 0.65f, p)
+                    p.color = Color.parseColor("#66F59E0B")
+                    c.drawCircle(w * 0.72f, h * 0.95f, h * 0.5f, p)
+                    // Rising diamond embers
+                    val xs = floatArrayOf(0.16f, 0.30f, 0.44f, 0.56f, 0.70f, 0.84f, 0.24f, 0.64f)
+                    val ys = floatArrayOf(0.32f, 0.62f, 0.26f, 0.54f, 0.38f, 0.68f, 0.76f, 0.22f)
+                    for (i in xs.indices) {
+                        val ex = w * xs[i]; val ey = h * ys[i]; val r = if (i % 2 == 0) 5f else 3.5f
+                        p.color = if (i % 2 == 0) Color.parseColor("#FFFBBF24") else Color.parseColor("#FFFB7185")
+                        path.reset()
+                        path.moveTo(ex, ey - r); path.lineTo(ex + r, ey)
+                        path.lineTo(ex, ey + r); path.lineTo(ex - r, ey); path.close()
+                        c.drawPath(path, p)
+                    }
+                }
+                else -> {
+                    p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#0B162E"), Color.parseColor("#050A14"), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, p)
+                    p.shader = null
+                    p.color = Color.parseColor("#883B82F6")
+                    path.reset(); path.moveTo(0f, h); path.lineTo(0f, h * 0.55f)
+                    path.cubicTo(w * 0.3f, h * 0.25f, w * 0.7f, h * 0.85f, w, h * 0.48f)
+                    path.lineTo(w, h); path.close(); c.drawPath(path, p)
+                    p.color = Color.parseColor("#7738BDF8")
+                    path.reset(); path.moveTo(0f, h); path.lineTo(0f, h * 0.72f)
+                    path.cubicTo(w * 0.35f, h * 0.48f, w * 0.65f, h * 0.92f, w, h * 0.64f)
+                    path.lineTo(w, h); path.close(); c.drawPath(path, p)
+                }
+            }
+        }
+    }
 
     private val tabLabels = listOf(
         "beranda" to "Beranda",
@@ -373,6 +723,7 @@ class NativeShellStage(
                 ).apply { if (idx > 0) leftMargin = dp(10) })
             }
             hs.addView(row)
+            attachScrollReveal(hs)
             railsCol.addView(hs)
         }
 
@@ -443,6 +794,7 @@ class NativeShellStage(
                 }
 
                 if (berandaAllListLimit < sorted.size) {
+                    scroll.post { runRevealPass(scroll) }
                     val rem = sorted.size - berandaAllListLimit
                     val step = minOf(30, rem)
                     val moreBtn = TextView(context).apply {
@@ -486,6 +838,7 @@ class NativeShellStage(
             addRail("Santai & Simulasi", casualList)
             addRail("Populer di Cloud", popList)
 
+            scroll.post { runRevealPass(scroll) }
             val allBtn = TextView(context).apply {
                 text = "Lihat Semua Game (${all.size}) • List A–Z"
                 setTextColor(Color.WHITE)
@@ -525,6 +878,7 @@ class NativeShellStage(
         })
 
         scroll.addView(railsCol)
+        attachScrollReveal(scroll)
         col.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         return col
     }
@@ -650,6 +1004,7 @@ class NativeShellStage(
                 ).apply { bottomMargin = dp(10) })
             }
 
+            gridScroll.post { runRevealPass(gridScroll) }
             if (libraryVisibleLimit < filtered.size) {
                 val rem = filtered.size - libraryVisibleLimit
                 val loadStep = minOf(libraryPageStep, rem)
@@ -722,6 +1077,7 @@ class NativeShellStage(
 
         rebuildGrid(resetPage = true)
         gridScroll.addView(gridContainer)
+        attachScrollReveal(gridScroll)
         gridScroll.viewTreeObserver.addOnScrollChangedListener {
             if (!isAppendingPage && libraryVisibleLimit < currentFilteredCount) {
                 val child = gridScroll.getChildAt(0) ?: return@addOnScrollChangedListener
@@ -755,105 +1111,160 @@ class NativeShellStage(
         val currentRegionIp = callbacks.getSavedRegionIp()
         val currentUa = callbacks.getSavedUaMode()
 
-        // Group 1: Region Bypass
-        col.addView(buildSectionCard("Region Bypass (X-Forwarded-For)") {
-            val regions = listOf(
-                "Auto" to "",
-                "US" to "104.244.42.1",
-                "Japan" to "103.5.140.1",
-                "Korea" to "211.233.1.1",
-                "Singapore" to "103.21.244.1",
-                "Germany" to "85.214.132.117",
-                "Brazil" to "177.67.82.1"
-            )
-            val rowScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            val accent = accentColorInt()
-            for ((i, pair) in regions.withIndex()) {
-                val (label, ip) = pair
-                val active = (currentRegionIp == ip)
-                val pill = TextView(context).apply {
-                    text = label
-                    textSize = 11.5f
-                    setTextColor(if (active) Color.WHITE else Color.parseColor("#FFBDD0E8"))
-                    typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                    setPadding(dp(14), dp(7), dp(14), dp(7))
-                    background = GradientDrawable().apply {
-                        setColor(if (active) Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)) else Color.parseColor("#18FFFFFF"))
-                        cornerRadius = dp(12).toFloat()
-                        setStroke(dp(1), Color.parseColor(if (active) "#88FFFFFF" else "#26FFFFFF"))
-                    }
-                    setOnClickListener {
-                        callbacks.onSelectRegion(label, ip)
-                        renderActiveTab(animate = false)
-                    }
-                }
-                row.addView(pill, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { if (i > 0) leftMargin = dp(8) })
-            }
-            rowScroll.addView(row)
-            addView(rowScroll)
-        })
-
         val curSet = callbacks.getStreamSettings()
         val accentClr = accentColorInt()
 
-        // Group 1b: Server Streaming Override (Data Center)
-        col.addView(buildSectionCard("Server Streaming (Data Center xCloud)") {
-            val servers = listOf(
-                "" to "Auto (Default)",
-                "sia" to "South India (sia)",
-                "ckr" to "Korea Central (ckr)",
-                "ejp" to "Japan East (ejp)",
-                "eau" to "Australia East (eau)",
-                "seau" to "Australia SE (seau)",
-                "weu" to "West Europe (weu)",
-                "uks" to "UK South (uks)",
-                "eus" to "East US (eus)",
-                "eus2" to "East US 2 (eus2)",
-                "wus" to "West US (wus)",
-                "wus2" to "West US 2 (wus2)",
-                "ncus" to "North Central US (ncus)",
-                "scus" to "South Central US (scus)",
-                "brs" to "Brazil South (brs)",
-                "mxc" to "Mexico Central (mxc)"
+        // Group 0: Tema Tampilan (Live Preview 2x2)
+        col.addView(buildSectionCard("Tema Tampilan (Live Preview)") {
+            val themes = listOf(
+                Triple("aurora", "Aurora Fluid", "Gelombang aurora halus + partikel"),
+                Triple("cybergrid", "Cyber Grid 3D", "Grid perspektif neon & synth horizon"),
+                Triple("starfield", "Deep Warp", "Bintang warp 3D di luar angkasa"),
+                Triple("ember", "Crimson Ember", "Bara vulkanik & percikan menyala")
             )
-            val hsSrv = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
-            val rowSrv = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((i, pair) in servers.withIndex()) {
-                val (code, label) = pair
-                val active = (curSet.serverHostOverride == code)
-                val pill = TextView(context).apply {
-                    text = label
-                    textSize = 11.5f
-                    setTextColor(if (active) Color.WHITE else Color.parseColor("#FFBDD0E8"))
-                    typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                    setPadding(dp(14), dp(7), dp(14), dp(7))
-                    background = GradientDrawable().apply {
-                        setColor(if (active) Color.argb(170, Color.red(accentClr), Color.green(accentClr), Color.blue(accentClr)) else Color.parseColor("#18FFFFFF"))
-                        cornerRadius = dp(12).toFloat()
-                        setStroke(dp(1), Color.parseColor(if (active) "#88FFFFFF" else "#26FFFFFF"))
+            var idx = 0
+            while (idx < themes.size) {
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                for (c in 0 until 2) {
+                    val (tid, tname, tdesc) = themes[idx]
+                    val active = (curSet.appTheme == tid)
+                    val card = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(8), dp(8), dp(8), dp(10))
+                        background = GradientDrawable().apply {
+                            setColor(if (active) Color.parseColor("#442563EB") else Color.parseColor("#240B1426"))
+                            cornerRadius = dp(14).toFloat()
+                            setStroke(dp(if (active) 2 else 1), Color.parseColor(if (active) "#FF60A5FA" else "#28FFFFFF"))
+                        }
+                        setOnClickListener {
+                            callbacks.updateStreamSettings(curSet.copy(appTheme = tid))
+                            renderActiveTab(animate = false)
+                        }
                     }
-                    setOnClickListener {
-                        callbacks.updateStreamSettings(curSet.copy(serverHostOverride = code))
-                        renderActiveTab(animate = false)
+                    val prevBox = FrameLayout(context).apply {
+                        outlineProvider = object : ViewOutlineProvider() {
+                            override fun getOutline(view: View, outline: Outline) {
+                                outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
+                            }
+                        }
+                        clipToOutline = true
                     }
+                    prevBox.addView(buildThemeMiniPreview(tid), FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    ))
+                    if (active) {
+                        prevBox.addView(TextView(context).apply {
+                            text = "AKTIF"
+                            setTextColor(Color.WHITE)
+                            textSize = 9f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setPadding(dp(7), dp(2), dp(7), dp(2))
+                            background = GradientDrawable().apply {
+                                setColor(Color.parseColor("#CC2563EB"))
+                                cornerRadius = dp(6).toFloat()
+                            }
+                        }, FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.WRAP_CONTENT,
+                            FrameLayout.LayoutParams.WRAP_CONTENT,
+                            Gravity.TOP or Gravity.END
+                        ).apply { topMargin = dp(6); rightMargin = dp(6) })
+                    }
+                    card.addView(prevBox, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        dp(68)
+                    ))
+                    card.addView(TextView(context).apply {
+                        text = tname
+                        setTextColor(Color.WHITE)
+                        textSize = 12.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setPadding(dp(2), dp(7), dp(2), 0)
+                    })
+                    card.addView(TextView(context).apply {
+                        text = tdesc
+                        setTextColor(Color.parseColor("#FF9FB4D2"))
+                        textSize = 10.5f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(dp(2), dp(1), dp(2), 0)
+                    })
+                    row.addView(card, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (c > 0) leftMargin = dp(10)
+                    })
+                    idx++
                 }
-                rowSrv.addView(pill, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                addView(row, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { if (i > 0) leftMargin = dp(8) })
+                ).apply { bottomMargin = dp(10) })
             }
-            hsSrv.addView(rowSrv)
-            addView(hsSrv)
-            addView(TextView(context).apply {
-                val activeLbl = servers.firstOrNull { it.first == curSet.serverHostOverride }?.second ?: curSet.serverHostOverride
-                text = "Server aktif: $activeLbl • Dipakai langsung saat memulai stream game."
-                setTextColor(Color.parseColor("#FF93A8C6"))
-                textSize = 10.5f
-                setPadding(0, dp(6), 0, 0)
+        })
+
+        // Group 1: Region Bypass & Server Streaming (Clickable Smooth Bottom Drawers)
+        col.addView(buildSectionCard("Jaringan & Lokasi Streaming") {
+            val regions = listOf(
+                Triple("", "Auto (Default)", "Gunakan IP asli tanpa bypass"),
+                Triple("104.244.42.1", "United States (US)", "X-Forwarded-For: 104.244.42.1"),
+                Triple("103.5.140.1", "Japan (JP)", "X-Forwarded-For: 103.5.140.1"),
+                Triple("211.233.1.1", "South Korea (KR)", "X-Forwarded-For: 211.233.1.1"),
+                Triple("103.21.244.1", "Singapore (SG)", "X-Forwarded-For: 103.21.244.1"),
+                Triple("85.214.132.117", "Germany (DE)", "X-Forwarded-For: 85.214.132.117"),
+                Triple("177.67.82.1", "Brazil (BR)", "X-Forwarded-For: 177.67.82.1")
+            )
+            val activeRegLbl = regions.firstOrNull { it.first == currentRegionIp }?.second ?: "Custom"
+            addView(buildDrawerTriggerRow(
+                "Region Bypass (X-Forwarded-For)",
+                "Klik untuk membuka daftar wilayah bypass login & xCloud",
+                activeRegLbl
+            ) {
+                openSelectionDrawer(
+                    "Pilih Region Bypass",
+                    "Header X-Forwarded-For saat autentikasi & sesi",
+                    regions,
+                    currentRegionIp
+                ) { ip, label ->
+                    callbacks.onSelectRegion(label, ip)
+                    renderActiveTab(animate = false)
+                }
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) })
+
+            val servers = listOf(
+                Triple("", "Auto (Default)", "Ikuti server terdekat dari akun Xbox"),
+                Triple("sia", "South India (sia)", "sia.core.gssv-play-prod.xboxlive.com"),
+                Triple("ckr", "Korea Central (ckr)", "ckr.core.gssv-play-prod.xboxlive.com"),
+                Triple("ejp", "Japan East (ejp)", "ejp.core.gssv-play-prod.xboxlive.com"),
+                Triple("eau", "Australia East (eau)", "eau.core.gssv-play-prod.xboxlive.com"),
+                Triple("seau", "Australia SE (seau)", "seau.core.gssv-play-prod.xboxlive.com"),
+                Triple("weu", "West Europe (weu)", "weu.core.gssv-play-prod.xboxlive.com"),
+                Triple("uks", "UK South (uks)", "uks.core.gssv-play-prod.xboxlive.com"),
+                Triple("eus", "East US (eus)", "eus.core.gssv-play-prod.xboxlive.com"),
+                Triple("eus2", "East US 2 (eus2)", "eus2.core.gssv-play-prod.xboxlive.com"),
+                Triple("wus", "West US (wus)", "wus.core.gssv-play-prod.xboxlive.com"),
+                Triple("wus2", "West US 2 (wus2)", "wus2.core.gssv-play-prod.xboxlive.com"),
+                Triple("ncus", "North Central US (ncus)", "ncus.core.gssv-play-prod.xboxlive.com"),
+                Triple("scus", "South Central US (scus)", "scus.core.gssv-play-prod.xboxlive.com"),
+                Triple("brs", "Brazil South (brs)", "brs.core.gssv-play-prod.xboxlive.com"),
+                Triple("mxc", "Mexico Central (mxc)", "mxc.core.gssv-play-prod.xboxlive.com")
+            )
+            val activeSrvLbl = servers.firstOrNull { it.first == curSet.serverHostOverride }?.second ?: curSet.serverHostOverride
+            addView(buildDrawerTriggerRow(
+                "Server Streaming (Data Center)",
+                "Klik untuk memilih server datacenter xCloud",
+                activeSrvLbl
+            ) {
+                openSelectionDrawer(
+                    "Pilih Server Streaming",
+                    "Datacenter resmi Microsoft GSSV",
+                    servers,
+                    curSet.serverHostOverride
+                ) { code, _ ->
+                    callbacks.updateStreamSettings(curSet.copy(serverHostOverride = code))
+                    renderActiveTab(animate = false)
+                }
             })
         })
 
@@ -1500,6 +1911,7 @@ class NativeShellStage(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { leftMargin = dp(8) })
+        prepareCardForReveal(row)
         return row
     }
 
@@ -1624,6 +2036,7 @@ class NativeShellStage(
         if (widthDp > 0) {
             card.layoutParams = LinearLayout.LayoutParams(dp(widthDp), LinearLayout.LayoutParams.WRAP_CONTENT)
         }
+        prepareCardForReveal(card)
         return card
     }
 

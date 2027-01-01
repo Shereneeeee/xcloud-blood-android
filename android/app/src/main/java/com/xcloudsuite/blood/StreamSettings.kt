@@ -16,6 +16,7 @@ data class StreamSettings(
     val maxBitrateMbps: Int = 20,
     val regionIp: String = "",
     val serverHostOverride: String = "",
+    val appTheme: String = "aurora",
     val aspectMode: String = "fit",
     val showStatsHud: Boolean = false,
     val touchEnabled: Boolean = true,
@@ -198,6 +199,7 @@ data class StreamSettings(
         private const val KEY_DYN_ANALOG = "stream_dynamic_analog"
         private const val KEY_TOUCH_LAYOUT = "stream_touch_layout_json"
         private const val KEY_SERVER_HOST = "stream_server_host_override"
+        private const val KEY_APP_THEME = "app_theme_mode"
 
         fun load(context: Context, prefsName: String): StreamSettings {
             val sp = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
@@ -209,6 +211,7 @@ data class StreamSettings(
                 maxBitrateMbps = sp.getInt(KEY_BITRATE, 20).coerceIn(8, 25),
                 regionIp = sp.getString(KEY_REGION_IP, "") ?: "",
                 serverHostOverride = sp.getString(KEY_SERVER_HOST, "") ?: "",
+                appTheme = sp.getString(KEY_APP_THEME, "aurora") ?: "aurora",
                 aspectMode = sp.getString(KEY_ASPECT, "fit") ?: "fit",
                 showStatsHud = sp.getBoolean(KEY_STATS, false),
                 touchEnabled = sp.getBoolean(KEY_TOUCH, true),
@@ -231,6 +234,7 @@ data class StreamSettings(
                 putInt(KEY_BITRATE, s.maxBitrateMbps.coerceIn(8, 25))
                 putString(KEY_REGION_IP, s.regionIp)
                 putString(KEY_SERVER_HOST, s.serverHostOverride)
+                putString(KEY_APP_THEME, s.appTheme)
                 putString(KEY_ASPECT, s.aspectMode)
                 putBoolean(KEY_STATS, s.showStatsHud)
                 putBoolean(KEY_TOUCH, s.touchEnabled)

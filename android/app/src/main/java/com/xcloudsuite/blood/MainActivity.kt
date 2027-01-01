@@ -392,6 +392,7 @@ class MainActivity : AppCompatActivity() {
 
         // Live procedural fluid aurora background (ala PS5, berjalan mulus antar stage tanpa cut)
         fluidBgView = FluidAuroraView(this).apply {
+            setThemeMode(StreamSettings.load(this@MainActivity, profilePrefsName()).appTheme)
             visibility = View.GONE
         }
         root.addView(
@@ -524,11 +525,12 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta27"
+            override fun getAppVersion(): String = "8.0.0-beta28"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
                 webView.settings.userAgentString = settings.userAgent(activeClientBuild)
+                fluidBgView.setThemeMode(settings.appTheme)
             }
         })
         root.addView(
@@ -3393,7 +3395,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta27"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta28"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -3532,6 +3534,13 @@ class FluidAuroraView(context: Context) : View(context) {
     private var convergeBurstTime = 0f
     private var convergeAccent = Color.parseColor("#3B82F6")
     private var shadersWarmedUp = false
+    private var themeMode: String = "aurora"
+    private val themePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun setThemeMode(mode: String) {
+        themeMode = mode.lowercase()
+        invalidate()
+    }
 
     init {
         initParticles()
@@ -3708,6 +3717,11 @@ class FluidAuroraView(context: Context) : View(context) {
 
         phase += dt * curSpeed
 
+        when (themeMode) {
+            "cybergrid" -> drawCyberGridTheme(canvas, w, h)
+            "starfield" -> drawStarfieldTheme(canvas, w, h)
+            "ember" -> drawEmberTheme(canvas, w, h)
+            else -> {
         // 1. Base vertical-diagonal gradient
         bgPaint.shader = LinearGradient(
             0f, 0f, w, h,
@@ -3759,6 +3773,9 @@ class FluidAuroraView(context: Context) : View(context) {
         drawFluidRibbon(canvas, w, h, 0.56f, 0.0f, 1.0f, curC1R, curC1G, curC1B, (46 * curLum).toInt().coerceIn(0, 80))
         drawFluidRibbon(canvas, w, h, 0.64f, 1.9f, 1.25f, curC2R, curC2G, curC2B, (36 * curLum).toInt().coerceIn(0, 68))
         drawFluidRibbon(canvas, w, h, 0.72f, 3.6f, 0.85f, curC3R, curC3G, curC3B, (28 * curLum).toInt().coerceIn(0, 56))
+
+            }
+        }
 
         // 4. Radial Aurora Burst Shockwave (saat selesai memilih profil)
         if (burstActive) {
@@ -3845,6 +3862,142 @@ class FluidAuroraView(context: Context) : View(context) {
 
         if (running) {
             postInvalidateOnAnimation()
+        }
+    }
+
+    private fun drawCyberGridTheme(canvas: Canvas, w: Float, h: Float) {
+        bgPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(Color.parseColor("#06020F"), Color.parseColor("#180830"), Color.parseColor("#090314")),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        val horizonY = h * 0.52f
+        val sunR = kotlin.math.min(w, h) * 0.24f
+        blobPaint.shader = RadialGradient(
+            w * 0.5f, horizonY - sunR * 0.2f, sunR * 1.45f,
+            intArrayOf(Color.parseColor("#AAEC4899"), Color.parseColor("#55A855F7"), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(w * 0.5f, horizonY - sunR * 0.2f, sunR * 1.45f, blobPaint)
+
+        // Moving 3D perspective floor grid
+        themePaint.style = Paint.Style.STROKE
+        themePaint.strokeWidth = 2f * resources.displayMetrics.density * 0.65f
+        val scrollOff = (phase * 0.9f) % 1f
+        val hLines = 12
+        for (i in 0 until hLines) {
+            val t = ((i + scrollOff) / hLines.toFloat())
+            val py = horizonY + (h - horizonY) * (t * t)
+            val a = (35 + 165 * t).toInt().coerceIn(0, 220)
+            themePaint.color = Color.argb(a, 34, 211, 238)
+            canvas.drawLine(0f, py, w, py, themePaint)
+        }
+        val vCount = 10
+        for (k in -vCount..vCount) {
+            val topX = w * 0.5f + k * w * 0.032f
+            val botX = w * 0.5f + k * w * 0.19f
+            themePaint.color = Color.argb(115, 236, 72, 153)
+            canvas.drawLine(topX, horizonY, botX, h, themePaint)
+        }
+        // Bright horizon laser line
+        themePaint.strokeWidth = 3f * resources.displayMetrics.density * 0.7f
+        themePaint.color = Color.parseColor("#EEF472B6")
+        canvas.drawLine(0f, horizonY, w, horizonY, themePaint)
+        themePaint.style = Paint.Style.FILL
+    }
+
+    private fun drawStarfieldTheme(canvas: Canvas, w: Float, h: Float) {
+        bgPaint.shader = LinearGradient(
+            0f, 0f, w, h,
+            intArrayOf(Color.parseColor("#010308"), Color.parseColor("#040B1A"), Color.parseColor("#010206")),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        val cx = w * 0.5f
+        val cy = h * 0.48f
+        val maxR = kotlin.math.max(w, h) * 0.62f
+
+        // Faint nebula ring
+        blobPaint.shader = RadialGradient(
+            cx, cy, maxR * 0.68f,
+            intArrayOf(Color.parseColor("#2238BDF8"), Color.parseColor("#186366F1"), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy, maxR * 0.68f, blobPaint)
+
+        // 3D warp star streaks flying radially outward
+        themePaint.style = Paint.Style.STROKE
+        for (i in 0 until 44) {
+            val angle = (i * 2.39996f) + phase * 0.04f
+            val speed = 0.28f + (i % 5) * 0.09f
+            val progress = ((phase * speed) + (i * 0.17f)) % 1f
+            val r1 = maxR * (progress * progress)
+            val streakLen = maxR * (0.018f + progress * 0.11f)
+            val r2 = r1 + streakLen
+            val a = (progress * 215f).toInt().coerceIn(0, 230)
+            themePaint.strokeWidth = (0.9f + progress * 2.2f) * resources.displayMetrics.density * 0.65f
+            themePaint.color = if (i % 3 == 0) Color.argb(a, 125, 211, 252) else Color.argb(a, 240, 249, 255)
+            canvas.drawLine(
+                cx + cos(angle) * r1, cy + sin(angle) * r1,
+                cx + cos(angle) * r2, cy + sin(angle) * r2,
+                themePaint
+            )
+        }
+        themePaint.style = Paint.Style.FILL
+    }
+
+    private fun drawEmberTheme(canvas: Canvas, w: Float, h: Float) {
+        bgPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(Color.parseColor("#0B0303"), Color.parseColor("#1F0606"), Color.parseColor("#350907")),
+            floatArrayOf(0f, 0.6f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        // Warm volcanic bottom glow pools
+        val gx = w * (0.35f + 0.18f * sin(phase * 0.5f))
+        blobPaint.shader = RadialGradient(
+            gx, h * 0.96f, h * 0.62f,
+            intArrayOf(Color.parseColor("#77EF4444"), Color.parseColor("#33B91C1C"), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(gx, h * 0.96f, h * 0.62f, blobPaint)
+
+        val gx2 = w * (0.72f + 0.14f * cos(phase * 0.42f))
+        blobPaint.shader = RadialGradient(
+            gx2, h * 0.92f, h * 0.48f,
+            intArrayOf(Color.parseColor("#55F59E0B"), Color.TRANSPARENT),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(gx2, h * 0.92f, h * 0.48f, blobPaint)
+
+        // Rising diamond embers
+        val d = resources.displayMetrics.density
+        for (i in 0 until 26) {
+            val baseX = ((i * 0.37f) % 1f)
+            val rise = ((phase * (0.14f + (i % 4) * 0.05f)) + (i * 0.13f)) % 1f
+            val ex = (baseX + sin(phase * 1.4f + i) * 0.03f) * w
+            val ey = h * (1.05f - rise * 1.15f)
+            val r = (2.2f + (i % 3) * 1.3f) * d
+            val a = (sin(rise * 3.14159f) * 210f).toInt().coerceIn(0, 225)
+            themePaint.color = if (i % 2 == 0) Color.argb(a, 251, 191, 36) else Color.argb(a, 248, 113, 113)
+            ribbonPath.reset()
+            ribbonPath.moveTo(ex, ey - r)
+            ribbonPath.lineTo(ex + r * 0.85f, ey)
+            ribbonPath.lineTo(ex, ey + r)
+            ribbonPath.lineTo(ex - r * 0.85f, ey)
+            ribbonPath.close()
+            canvas.drawPath(ribbonPath, themePaint)
         }
     }
 
