@@ -227,7 +227,7 @@ data class CustomThemeConfig(
                         inPreferredConfig = Bitmap.Config.RGB_565
                     }
                     val bmp = BitmapFactory.decodeFile(f.absolutePath, decOpts) ?: return null
-                    BitmapDrawable(null, bmp)
+                    BitmapDrawable(null as android.content.res.Resources?, bmp)
                 }
             } catch (_: Exception) {
                 null

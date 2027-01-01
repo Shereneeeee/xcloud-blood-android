@@ -536,21 +536,21 @@ class NativeShellStage(
                     }
                 }
                 "custom" -> {
-                    paint.shader = LinearGradient(0f, 0f, w, h,
+                    p.shader = LinearGradient(0f, 0f, w, h,
                         intArrayOf(Color.parseColor("#FF0F172A"), Color.parseColor("#FF1D4ED8"), Color.parseColor("#FF9333EA")),
                         null, Shader.TileMode.CLAMP)
-                    canvas.drawRect(0f, 0f, w, h, paint)
-                    paint.shader = null
-                    paint.color = Color.parseColor("#AAFFFFFF")
-                    canvas.drawCircle(w * 0.25f, h * 0.35f, 3f, paint)
-                    canvas.drawCircle(w * 0.72f, h * 0.62f, 4f, paint)
-                    canvas.drawCircle(w * 0.52f, h * 0.28f, 2.5f, paint)
-                    paint.color = Color.WHITE
-                    paint.textSize = h * 0.30f
-                    paint.textAlign = Paint.Align.CENTER
-                    paint.typeface = Typeface.DEFAULT_BOLD
-                    canvas.drawText("12:30", w * 0.5f, h * 0.62f, paint)
-                    paint.textAlign = Paint.Align.LEFT
+                    c.drawRect(0f, 0f, w, h, p)
+                    p.shader = null
+                    p.color = Color.parseColor("#AAFFFFFF")
+                    c.drawCircle(w * 0.25f, h * 0.35f, 3f, p)
+                    c.drawCircle(w * 0.72f, h * 0.62f, 4f, p)
+                    c.drawCircle(w * 0.52f, h * 0.28f, 2.5f, p)
+                    p.color = Color.WHITE
+                    p.textSize = h * 0.30f
+                    p.textAlign = Paint.Align.CENTER
+                    p.typeface = Typeface.DEFAULT_BOLD
+                    c.drawText("12:30", w * 0.5f, h * 0.62f, p)
+                    p.textAlign = Paint.Align.LEFT
                 }
                 "sakura" -> {
                     p.shader = LinearGradient(0f, 0f, 0f, h, Color.parseColor("#24112B"), Color.parseColor("#4A1D3D"), Shader.TileMode.CLAMP)
