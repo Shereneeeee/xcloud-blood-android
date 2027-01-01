@@ -875,6 +875,9 @@ class NativeShellStage(
             val ssWidgetCol = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = CustomThemeConfig.contentGravityForPosition(cfg.positionPreset)
+                clipChildren = false
+                clipToPadding = false
+                setPadding(dp(12), dp(8), dp(12), dp(8))
             }
             val (pName, pColor, pAvatar) = callbacks.getProfileMeta()
             val userDisplay = if (auth.signedIn && auth.gamertag.isNotBlank()) auth.gamertag else pName
@@ -890,7 +893,11 @@ class NativeShellStage(
                         setStroke(dp(1), Color.parseColor("#44FFFFFF"))
                     }
                 }
-                uRow.addView(callbacks.buildAvatarView(pName, pColor, pAvatar, 26, true))
+                val avView = callbacks.buildAvatarView(pName, pColor, pAvatar, 26, true).apply {
+                    clipChildren = true
+                    clipToPadding = true
+                }
+                uRow.addView(avView, LinearLayout.LayoutParams(dp(26), dp(26)))
                 uRow.addView(TextView(context).apply {
                     text = userDisplay
                     setTextColor(Color.WHITE)
@@ -1522,7 +1529,7 @@ class NativeShellStage(
                 typeface = Typeface.DEFAULT_BOLD
             })
             studioTxt.addView(TextView(context).apply {
-                text = "16 Jam • 16 Posisi • 16 Partikel • 16 Efek • Background GIF/Foto + Crop & Screen Saver"
+                text = "16 Jam • 16 Posisi • Multi-Partikel (16) • Multi-Efek (16) • BG GIF/Foto + Crop"
                 setTextColor(Color.parseColor("#FFDCEBFF"))
                 textSize = 10.5f
                 setPadding(0, dp(2), 0, 0)

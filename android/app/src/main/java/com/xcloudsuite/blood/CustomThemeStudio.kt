@@ -169,6 +169,9 @@ class CustomThemeStudio(
         val wrap = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(8), dp(4), dp(8), dp(4))
         }
         previewWidgetWrap = wrap
 
@@ -405,11 +408,13 @@ class CustomThemeStudio(
     private fun renderTabs() {
         val row = tabsContainer ?: return
         row.removeAllViews()
+        val pCnt = draft.particlePresets.count { it != "none" && it.isNotBlank() }
+        val eCnt = draft.effectPresets.count { it != "none" && it.isNotBlank() }
         val items = listOf(
             "clock" to "Jam (16)",
             "position" to "Posisi (16)",
-            "particle" to "Partikel (16)",
-            "effect" to "Efek (16)",
+            "particle" to "Partikel ($pCnt/16)",
+            "effect" to "Efek ($eCnt/16)",
             "bg" to "BG GIF/Foto"
         )
         for ((id, label) in items) {
@@ -452,17 +457,104 @@ class CustomThemeStudio(
                 renderControls()
                 refreshPreview()
             }
-            "particle" -> renderPresetGrid(col, CustomThemeConfig.PARTICLE_PRESETS, draft.particlePreset) {
-                draft = draft.copy(particlePreset = it)
-                renderControls()
-                refreshPreview()
+            "particle" -> {
+                col.addView(TextView(context).apply {
+                    text = "Multi-Pilih aktif: ketuk beberapa partikel sekaligus untuk ditumpuk!"
+                    setTextColor(Color.parseColor("#FFBAE6FD"))
+                    textSize = 10.5f
+                    setPadding(dp(2), 0, dp(2), dp(8))
+                })
+                renderMultiPresetGrid(col, CustomThemeConfig.PARTICLE_PRESETS, draft.particlePresets) { id ->
+                    val next = toggleMultiSelection(draft.particlePresets, id)
+                    draft = draft.copy(
+                        particlePresets = next,
+                        particlePreset = next.firstOrNull().orEmpty().ifBlank { "none" }
+                    )
+                    renderTabs()
+                    renderControls()
+                    refreshPreview()
+                }
             }
-            "effect" -> renderPresetGrid(col, CustomThemeConfig.EFFECT_PRESETS, draft.effectPreset) {
-                draft = draft.copy(effectPreset = it)
-                renderControls()
-                refreshPreview()
+            "effect" -> {
+                col.addView(TextView(context).apply {
+                    text = "Multi-Pilih aktif: gabungkan beberapa efek visual sekaligus!"
+                    setTextColor(Color.parseColor("#FFBAE6FD"))
+                    textSize = 10.5f
+                    setPadding(dp(2), 0, dp(2), dp(8))
+                })
+                renderMultiPresetGrid(col, CustomThemeConfig.EFFECT_PRESETS, draft.effectPresets) { id ->
+                    val next = toggleMultiSelection(draft.effectPresets, id)
+                    draft = draft.copy(
+                        effectPresets = next,
+                        effectPreset = next.firstOrNull().orEmpty().ifBlank { "none" }
+                    )
+                    renderTabs()
+                    renderControls()
+                    refreshPreview()
+                }
             }
             "bg" -> renderBackgroundEditor(col)
+        }
+    }
+
+    private fun toggleMultiSelection(current: List<String>, tapped: String): List<String> {
+        if (tapped == "none") return listOf("none")
+        val set = current.filter { it.isNotBlank() && it != "none" }.toMutableList()
+        if (set.contains(tapped)) set.remove(tapped) else set.add(tapped)
+        return if (set.isEmpty()) listOf("none") else set
+    }
+
+    private fun renderMultiPresetGrid(
+        parent: LinearLayout,
+        list: List<PresetMeta>,
+        selectedIds: List<String>,
+        onToggle: (String) -> Unit
+    ) {
+        val activeSet = selectedIds.toSet()
+        var i = 0
+        while (i < list.size) {
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            for (c in 0 until 2) {
+                if (i >= list.size) {
+                    row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply { if (c > 0) leftMargin = dp(8) })
+                    continue
+                }
+                val item = list[i]
+                val active = activeSet.contains(item.id)
+                val card = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(11), dp(9), dp(11), dp(9))
+                    background = GradientDrawable().apply {
+                        setColor(if (active) Color.parseColor("#442563EB") else Color.parseColor("#1AFFFFFF"))
+                        cornerRadius = dp(12).toFloat()
+                        setStroke(dp(if (active) 2 else 1), Color.parseColor(if (active) "#FF60A5FA" else "#24FFFFFF"))
+                    }
+                    setOnClickListener { onToggle(item.id) }
+                }
+                card.addView(TextView(context).apply {
+                    text = (if (active) "✓ " else "") + item.label
+                    setTextColor(Color.WHITE)
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                card.addView(TextView(context).apply {
+                    text = item.desc
+                    setTextColor(Color.parseColor("#FF9FB4D2"))
+                    textSize = 10f
+                    maxLines = 2
+                    setPadding(0, dp(2), 0, 0)
+                })
+                row.addView(card, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (c > 0) leftMargin = dp(8)
+                })
+                i++
+            }
+            parent.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) })
         }
     }
 
@@ -670,7 +762,7 @@ class CustomThemeStudio(
         val ctv = previewClockTv ?: return
         val dtv = previewDateTv ?: return
         val cbox = previewClockBox ?: return
-        CustomThemeConfig.applyClockStyle(ctv, dtv, cbox, draft.clockPreset, accentColor, Date(), scale = 0.62f, dp = ::dp)
+        CustomThemeConfig.applyClockStyle(ctv, dtv, cbox, draft.clockPreset, accentColor, Date(), scale = 0.56f, dp = ::dp)
     }
 
     private fun updateCropHint() {
@@ -733,8 +825,8 @@ class CustomThemeStudio(
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 1f || h <= 1f) return
-            renderer.drawParticles(canvas, w, h, cfg.particlePreset, t, accent)
-            renderer.drawEffect(canvas, w, h, cfg.effectPreset, t, accent)
+            renderer.drawParticlesList(canvas, w, h, cfg.particlePresets, t, accent)
+            renderer.drawEffectsList(canvas, w, h, cfg.effectPresets, t, accent)
             postInvalidateDelayed(33L)
         }
     }

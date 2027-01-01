@@ -11,8 +11,8 @@ android {
         applicationId = "com.xcloudsuite.blood"
         minSdk = 26
         targetSdk = 34
-        versionCode = 117
-        versionName = "8.0.0-beta33"
+        versionCode = 118
+        versionName = "8.0.0-beta34"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

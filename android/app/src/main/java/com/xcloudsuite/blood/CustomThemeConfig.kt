@@ -50,6 +50,8 @@ data class CustomThemeConfig(
     val positionPreset: String = "center",
     val particlePreset: String = "aurora_dots",
     val effectPreset: String = "vignette_soft",
+    val particlePresets: List<String> = listOf("aurora_dots"),
+    val effectPresets: List<String> = listOf("vignette_soft"),
     val bgType: String = "none", // "none" | "image" | "gif"
     val bgPath: String = "",
     val cropZoom: Float = 1.0f,
@@ -143,11 +145,19 @@ data class CustomThemeConfig(
 
         fun load(context: Context): CustomThemeConfig {
             val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val legacyP = sp.getString("particlePreset", "aurora_dots").orEmpty().ifBlank { "aurora_dots" }
+            val legacyE = sp.getString("effectPreset", "vignette_soft").orEmpty().ifBlank { "vignette_soft" }
+            val pCsv = sp.getString("particlePresets", "").orEmpty()
+            val eCsv = sp.getString("effectPresets", "").orEmpty()
+            val pList = if (pCsv.isNotBlank()) pCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("none") } else listOf(legacyP)
+            val eList = if (eCsv.isNotBlank()) eCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("none") } else listOf(legacyE)
             return CustomThemeConfig(
                 clockPreset = sp.getString("clockPreset", "minimal_thin").orEmpty().ifBlank { "minimal_thin" },
                 positionPreset = sp.getString("positionPreset", "center").orEmpty().ifBlank { "center" },
-                particlePreset = sp.getString("particlePreset", "aurora_dots").orEmpty().ifBlank { "aurora_dots" },
-                effectPreset = sp.getString("effectPreset", "vignette_soft").orEmpty().ifBlank { "vignette_soft" },
+                particlePreset = pList.firstOrNull().orEmpty().ifBlank { "none" },
+                effectPreset = eList.firstOrNull().orEmpty().ifBlank { "none" },
+                particlePresets = pList,
+                effectPresets = eList,
                 bgType = sp.getString("bgType", "none").orEmpty().ifBlank { "none" },
                 bgPath = sp.getString("bgPath", "").orEmpty(),
                 cropZoom = sp.getFloat("cropZoom", 1.0f).coerceIn(1.0f, 3.5f),
@@ -166,8 +176,10 @@ data class CustomThemeConfig(
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putString("clockPreset", cfg.clockPreset)
                 .putString("positionPreset", cfg.positionPreset)
-                .putString("particlePreset", cfg.particlePreset)
-                .putString("effectPreset", cfg.effectPreset)
+                .putString("particlePreset", cfg.particlePresets.firstOrNull().orEmpty().ifBlank { cfg.particlePreset })
+                .putString("effectPreset", cfg.effectPresets.firstOrNull().orEmpty().ifBlank { cfg.effectPreset })
+                .putString("particlePresets", cfg.particlePresets.filter { it.isNotBlank() }.distinct().joinToString(","))
+                .putString("effectPresets", cfg.effectPresets.filter { it.isNotBlank() }.distinct().joinToString(","))
                 .putString("bgType", cfg.bgType)
                 .putString("bgPath", cfg.bgPath)
                 .putFloat("cropZoom", cfg.cropZoom.coerceIn(1.0f, 3.5f))
@@ -331,8 +343,11 @@ data class CustomThemeConfig(
             clockTv.setShadowLayer(10f * scale, 0f, 3f * scale, Color.parseColor("#88000000"))
             clockTv.letterSpacing = 0.0f
             clockTv.setTextColor(Color.WHITE)
+            clockTv.includeFontPadding = false
             clockTv.setSingleLine(false)
-            clockTv.maxLines = 2
+            clockTv.maxLines = if (presetId == "vertical_stack") 2 else 1
+            clockTv.ellipsize = null
+            clockTv.setHorizontallyScrolling(false)
             dateTv.text = dateStr
             dateTv.textSize = 12.5f * scale
             dateTv.setTextColor(Color.parseColor("#FFD2E2F8"))
@@ -359,7 +374,7 @@ data class CustomThemeConfig(
                 }
                 "retro_pixel" -> {
                     clockTv.text = "$hh:$mm:$ss"
-                    clockTv.textSize = 36f * scale
+                    clockTv.textSize = 30f * scale
                     clockTv.typeface = Typeface.MONOSPACE
                     clockTv.letterSpacing = 0.08f
                     clockTv.setTextColor(Color.parseColor("#FFFDE68A"))
@@ -411,7 +426,7 @@ data class CustomThemeConfig(
                 }
                 "mono_terminal" -> {
                     clockTv.text = "[$hh:$mm:$ss]"
-                    clockTv.textSize = 34f * scale
+                    clockTv.textSize = 27f * scale
                     clockTv.typeface = Typeface.MONOSPACE
                     clockTv.setTextColor(Color.parseColor("#FF86EFAC"))
                     dateTv.text = "> $dateStr"
@@ -427,7 +442,7 @@ data class CustomThemeConfig(
                 }
                 "compact_inline" -> {
                     clockTv.text = "$hh:$mm:$ss"
-                    clockTv.textSize = 38f * scale
+                    clockTv.textSize = 32f * scale
                     clockTv.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
                     clockTv.letterSpacing = 0.04f
                 }
@@ -437,7 +452,7 @@ data class CustomThemeConfig(
                     sp.setSpan(RelativeSizeSpan(0.56f), 3, txt.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     sp.setSpan(ForegroundColorSpan(Color.parseColor("#FFD2E2F8")), 3, txt.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     clockTv.text = sp
-                    clockTv.textSize = 62f * scale
+                    clockTv.textSize = 52f * scale
                     clockTv.typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
                 }
                 "roman_classic" -> {
@@ -445,7 +460,7 @@ data class CustomThemeConfig(
                     val mInt = mm.toIntOrNull() ?: 0
                     val hRom = if (hInt == 0) "XII" else toRoman(if (hInt > 12) hInt - 12 else hInt)
                     clockTv.text = "$hRom • ${toRoman(mInt)}"
-                    clockTv.textSize = 36f * scale
+                    clockTv.textSize = 28f * scale
                     clockTv.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
                     clockTv.letterSpacing = 0.08f
                 }
@@ -456,7 +471,7 @@ data class CustomThemeConfig(
                     sp.setSpan(ForegroundColorSpan(accentColor), 2, 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     sp.setSpan(ForegroundColorSpan(accentColor), 5, 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     clockTv.text = sp
-                    clockTv.textSize = 48f * scale
+                    clockTv.textSize = 38f * scale
                     clockTv.typeface = Typeface.create("sans-serif-light", Typeface.BOLD)
                 }
                 "dual_shadow" -> {
@@ -499,6 +514,18 @@ class CustomThemeRenderer {
             pSpeed[i] = 0.55f + (s * 1.15f)
             pSize[i] = 2.5f + ((i * 19 % 10) / 10f) * 6.5f
             pSeed[i] = (i * 1.37f)
+        }
+    }
+
+    fun drawParticlesList(canvas: Canvas, w: Float, h: Float, presets: List<String>, t: Float, accentColor: Int) {
+        for (p in presets) {
+            if (p.isNotBlank() && p != "none") drawParticles(canvas, w, h, p, t, accentColor)
+        }
+    }
+
+    fun drawEffectsList(canvas: Canvas, w: Float, h: Float, presets: List<String>, t: Float, accentColor: Int) {
+        for (e in presets) {
+            if (e.isNotBlank() && e != "none") drawEffect(canvas, w, h, e, t, accentColor)
         }
     }
 

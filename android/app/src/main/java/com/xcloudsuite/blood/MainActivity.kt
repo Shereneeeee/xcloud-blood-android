@@ -559,7 +559,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta33"
+            override fun getAppVersion(): String = "8.0.0-beta34"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
@@ -3512,7 +3512,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta33"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta34"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -4584,8 +4584,8 @@ class FluidAuroraView(context: Context) : View(context) {
             canvas.drawRect(0f, 0f, w, h, bgPaint)
             bgPaint.shader = null
         }
-        customRenderer.drawParticles(canvas, w, h, customCfg.particlePreset, phase, customAccentColor)
-        customRenderer.drawEffect(canvas, w, h, customCfg.effectPreset, phase, customAccentColor)
+        customRenderer.drawParticlesList(canvas, w, h, customCfg.particlePresets, phase, customAccentColor)
+        customRenderer.drawEffectsList(canvas, w, h, customCfg.effectPresets, phase, customAccentColor)
     }
 
     private fun drawFluidRibbon(
