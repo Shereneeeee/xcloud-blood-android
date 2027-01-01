@@ -11,16 +11,24 @@ android {
         applicationId = "com.xcloudsuite.blood"
         minSdk = 26
         targetSdk = 34
-        versionCode = 87
-        versionName = "8.0.0-beta3"
+        versionCode = 88
+        versionName = "8.0.0-beta4"
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
     packaging {
         jniLibs {
             useLegacyPackaging = true
+        }
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
