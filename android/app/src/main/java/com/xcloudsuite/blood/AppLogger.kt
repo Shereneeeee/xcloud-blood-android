@@ -32,6 +32,7 @@ import java.io.StringWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 data class AppLogEntry(
     val timestamp: String,
@@ -45,6 +46,7 @@ data class AppLogEntry(
 /**
  * Built-in in-app logger so users can inspect WebRTC, GSSV Auth, Catalog,
  * WebView, and crash logs directly inside the app without ADB.
+ * Uses a single background executor for disk writes and throttled UI updates.
  */
 object AppLogger {
     private const val MAX_ENTRIES = 600
@@ -55,10 +57,15 @@ object AppLogger {
     private val listeners = mutableSetOf<() -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val diskExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "AppLoggerDisk").apply { isDaemon = true }
+    }
 
     private var appContext: Context? = null
     private var logFile: File? = null
     private var crashHandlerInstalled = false
+    @Volatile
+    private var notifyScheduled = false
 
     fun init(context: Context) {
         val ctx = context.applicationContext
@@ -69,7 +76,14 @@ object AppLogger {
             crashHandlerInstalled = true
             val prev = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-                e("Crash", "Uncaught exception in ${thread.name}", throwable)
+                val msg = "Uncaught exception in ${thread.name}: ${throwable.message}"
+                Log.e("Crash", msg, throwable)
+                try {
+                    val sw = StringWriter()
+                    throwable.printStackTrace(PrintWriter(sw))
+                    val line = "${SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())} [E] [Crash] $msg\n${sw.toString().take(800)}\n"
+                    logFile?.let { FileOutputStream(it, true).use { fos -> fos.write(line.toByteArray(Charsets.UTF_8)) } }
+                } catch (_: Exception) {}
                 prev?.uncaughtException(thread, throwable)
             }
         }
@@ -118,23 +132,32 @@ object AppLogger {
             entries.addLast(entry)
         }
 
-        // Persist asynchronously-safe with simple rolling cap
+        // Offload disk I/O to single daemon thread (zero main-thread stalls)
         val f = logFile
         if (f != null) {
-            try {
-                if (f.exists() && f.length() > MAX_FILE_BYTES) {
-                    val tail = f.readText(Charsets.UTF_8).takeLast((MAX_FILE_BYTES / 2).toInt())
-                    f.writeText(tail, Charsets.UTF_8)
-                }
-                FileOutputStream(f, true).use {
-                    it.write((entry.formatLine() + "\n").toByteArray(Charsets.UTF_8))
-                }
-            } catch (_: Exception) {}
+            val line = entry.formatLine() + "\n"
+            diskExecutor.execute {
+                try {
+                    if (f.exists() && f.length() > MAX_FILE_BYTES) {
+                        val allLines = f.readLines(Charsets.UTF_8)
+                        val keep = allLines.takeLast((allLines.size / 2).coerceAtLeast(50))
+                        f.writeText(keep.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
+                    }
+                    FileOutputStream(f, true).use {
+                        it.write(line.toByteArray(Charsets.UTF_8))
+                    }
+                } catch (_: Exception) {}
+            }
         }
 
-        mainHandler.post {
-            val snapshot = synchronized(listeners) { listeners.toList() }
-            snapshot.forEach { it() }
+        // Debounce UI refreshes (~120 ms) so ICE bursts never stutter the log viewer
+        if (!notifyScheduled) {
+            notifyScheduled = true
+            mainHandler.postDelayed({
+                notifyScheduled = false
+                val snapshot = synchronized(listeners) { listeners.toList() }
+                snapshot.forEach { it() }
+            }, 120L)
         }
     }
 
@@ -148,9 +171,9 @@ object AppLogger {
 
     fun clear() {
         synchronized(entries) { entries.clear() }
-        try {
-            logFile?.writeText("", Charsets.UTF_8)
-        } catch (_: Exception) {}
+        diskExecutor.execute {
+            try { logFile?.writeText("", Charsets.UTF_8) } catch (_: Exception) {}
+        }
         mainHandler.post {
             val snapshot = synchronized(listeners) { listeners.toList() }
             snapshot.forEach { it() }
@@ -167,7 +190,7 @@ object AppLogger {
 
     private fun filterEntries(list: List<AppLogEntry>, filter: String): List<AppLogEntry> {
         return when (filter) {
-            "Stream" -> list.filter { it.tag.contains("Stream", true) }
+            "Stream" -> list.filter { it.tag.contains("Stream", true) || it.tag.contains("WebRtc", true) }
             "Auth" -> list.filter { it.tag.contains("Auth", true) }
             "Catalog" -> list.filter { it.tag.contains("Catalog", true) }
             "WebView" -> list.filter { it.tag.contains("WebView", true) || it.tag.contains("XCS", true) }
@@ -186,6 +209,7 @@ object AppLogger {
     private fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
 
     fun showLogViewerDialog(activity: Activity) {
+        if (activity.isFinishing || activity.isDestroyed) return
         val ctx = activity
         var currentFilter = "ALL"
 
@@ -195,7 +219,6 @@ object AppLogger {
             setBackgroundColor(Color.parseColor("#0B0F14"))
         }
 
-        // Header
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -220,7 +243,6 @@ object AppLogger {
         header.addView(countTv)
         root.addView(header)
 
-        // Filter chips row
         val filters = listOf("ALL", "Stream", "Auth", "Catalog", "WebView", "ERR")
         val chipViews = mutableMapOf<String, TextView>()
         val chipScroll = HorizontalScrollView(ctx).apply {
@@ -313,7 +335,6 @@ object AppLogger {
         root.addView(chipScroll)
         root.addView(scrollView)
 
-        // Action buttons row
         val btnRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -381,7 +402,9 @@ object AppLogger {
         styleChips()
         renderLogs()
         addListener(liveListener)
-        dialog.show()
+        if (!activity.isFinishing && !activity.isDestroyed) {
+            dialog.show()
+        }
     }
 
     private fun saveLogToDownloads(ctx: Context, content: String): String {

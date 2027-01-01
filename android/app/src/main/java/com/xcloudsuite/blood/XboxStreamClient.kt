@@ -1,9 +1,10 @@
 package com.xcloudsuite.blood
 
 import android.content.Context
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -17,6 +18,7 @@ import org.webrtc.MediaStream
 import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.RendererCommon
 import org.webrtc.RtpReceiver
 import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
@@ -27,11 +29,15 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.TimeZone
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 interface StreamStateListener {
@@ -41,10 +47,60 @@ interface StreamStateListener {
 }
 
 /**
- * Native Xbox Cloud Gaming (GSSV v5) WebRTC signaling & rendering client.
- * Modeled after XStreaming's cloud play pipeline:
- *   POST /v5/sessions/cloud/play -> poll /state -> createOffer (input/control/message/chat)
- *   -> POST/GET /sdp -> POST/GET /ice -> Hardware Video Decode to SurfaceViewRenderer
+ * Process-level WebRTC singleton to prevent Android NetworkMonitor callback leaks
+ * (SIGABRT at jvm.cc:81 after repeatedly creating/disposing PeerConnectionFactory).
+ */
+object WebRtcEngine {
+    private var initialized = false
+    var eglBase: EglBase? = null
+        private set
+    var factory: PeerConnectionFactory? = null
+        private set
+
+    // In-memory cache for /v2/titles mapping: "offering|baseHost" -> map(uppercaseKey -> titleId)
+    val titleLookupCache = ConcurrentHashMap<String, Map<String, String>>()
+
+    @Synchronized
+    fun ensureReady(context: Context): Pair<EglBase, PeerConnectionFactory> {
+        val existingEgl = eglBase
+        val existingFactory = factory
+        if (initialized && existingEgl != null && existingFactory != null) {
+            return existingEgl to existingFactory
+        }
+        val appCtx = context.applicationContext
+        if (!initialized) {
+            val initOpts = PeerConnectionFactory.InitializationOptions.builder(appCtx)
+                .setEnableInternalTracer(false)
+                .createInitializationOptions()
+            PeerConnectionFactory.initialize(initOpts)
+            initialized = true
+        }
+        val egl = existingEgl ?: EglBase.create().also { eglBase = it }
+        val decoderFactory = DefaultVideoDecoderFactory(egl.eglBaseContext)
+        val encoderFactory = DefaultVideoEncoderFactory(egl.eglBaseContext, true, true)
+        val f = existingFactory ?: PeerConnectionFactory.builder()
+            .setVideoDecoderFactory(decoderFactory)
+            .setVideoEncoderFactory(encoderFactory)
+            .createPeerConnectionFactory()
+            .also { factory = it }
+        AppLogger.i("WebRtcEngine", "Singleton PeerConnectionFactory ready")
+        return egl to f
+    }
+
+    @Synchronized
+    fun shutdown() {
+        try { factory?.dispose() } catch (_: Exception) {}
+        factory = null
+        try { eglBase?.release() } catch (_: Exception) {}
+        eglBase = null
+        initialized = false
+        titleLookupCache.clear()
+        AppLogger.i("WebRtcEngine", "Singleton shut down")
+    }
+}
+
+/**
+ * Hardened native Xbox Cloud Gaming (GSSV v5) WebRTC signaling & rendering client.
  */
 class XboxStreamClient(
     private val context: Context,
@@ -55,28 +111,45 @@ class XboxStreamClient(
     private val tag = "XboxStreamClient"
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stopped = AtomicBoolean(false)
+    private val sdpPosted = AtomicBoolean(false)
+    private val handshakeSent = AtomicBoolean(false)
+    private val handshakeDone = AtomicBoolean(false)
+    private val firstFrameSeen = AtomicBoolean(false)
+    private val connectedNotified = AtomicBoolean(false)
+    private val inputSequence = AtomicInteger(0)
+    private val keepAliveFailures = AtomicInteger(0)
 
-    private var eglBase: EglBase? = null
     private var factory: PeerConnectionFactory? = null
     private var peerConnection: PeerConnection? = null
     private var remoteVideoTrack: VideoTrack? = null
     private var remoteAudioTrack: AudioTrack? = null
 
-    private var inputChannel: DataChannel? = null
-    private var controlChannel: DataChannel? = null
-    private var messageChannel: DataChannel? = null
     private var chatChannel: DataChannel? = null
+    private var controlChannel: DataChannel? = null
+    private var inputChannel: DataChannel? = null
+    private var messageChannel: DataChannel? = null
 
-    private var baseHost: String = resolveBaseHost(authState)
+    private var activeOffering: String = authState.offeringId.ifBlank { "xgpuweb" }
+    private var activeGsToken: String = authState.gsToken
+    private var baseHost: String = resolveBaseHost(authState.regionBaseUri, authState.activeRegion)
+    private var sessionPath: String = ""
+    private var keepAliveRunnable: Runnable? = null
+    private var handshakeTimeoutRunnable: Runnable? = null
+    private var iceFlushRunnable: Runnable? = null
+    private var serverIceServers = mutableListOf<PeerConnection.IceServer>()
 
-    private fun resolveBaseHost(st: XboxAuthState): String {
-        val raw = st.regionBaseUri.trim().trimEnd('/')
+    private val pendingLocalCandidates = mutableListOf<JSONObject>()
+    private var iceFlushScheduled = false
+
+    private fun resolveBaseHost(savedUri: String, regionName: String): String {
+        val raw = savedUri.trim().trimEnd('/')
         if (raw.startsWith("https://") && raw.contains(".gssv-play-prod.xboxlive.com")) {
             return raw
         }
-        val regionKey = st.activeRegion.uppercase().replace(" ", "")
+        val regionKey = regionName.uppercase().replace(" ", "")
         val sub = when {
-            regionKey.contains("INDIA") || regionKey.contains("SOUTHEAST") || regionKey.contains("SINGAPORE") || regionKey.contains("ASIA") -> "sin"
+            regionKey.contains("SOUTHINDIA") -> "sia"
+            regionKey.contains("INDIA") || regionKey.contains("SOUTHEAST") || regionKey.contains("SINGAPORE") || regionKey.contains("ASIA") -> "sia"
             regionKey.contains("KOREA") -> "kor"
             regionKey.contains("JAPAN") -> "jpn"
             regionKey.contains("AUSTRALIA") -> "aue"
@@ -94,97 +167,233 @@ class XboxStreamClient(
         }
         return "https://$sub.core.gssv-play-prod.xboxlive.com"
     }
-    private var sessionPath: String = ""
-    private var keepAliveRunnable: Runnable? = null
 
-    private val pendingLocalCandidates = mutableListOf<JSONObject>()
-    private var iceFlushScheduled = false
+    private fun buildDeviceInfoHeader(): String {
+        return JSONObject().apply {
+            put("appInfo", JSONObject().apply {
+                put("env", JSONObject().apply {
+                    put("clientAppId", "www.xbox.com")
+                    put("clientAppType", "browser")
+                    put("clientAppVersion", "26.0.0")
+                    put("clientSdkVersion", "8.5.3")
+                    put("httpEnvironment", "prod")
+                    put("sdkInstallId", UUID.randomUUID().toString())
+                })
+            })
+            put("dev", JSONObject().apply {
+                put("hw", JSONObject().apply {
+                    put("make", "Microsoft")
+                    put("model", "unknown")
+                    put("sdktype", "web")
+                })
+                put("os", JSONObject().apply {
+                    put("name", "android")
+                    put("ver", android.os.Build.VERSION.RELEASE ?: "14")
+                    put("platform", "mobile")
+                })
+                put("displayInfo", JSONObject().apply {
+                    put("dimensions", JSONObject().apply {
+                        put("widthInPixels", 1920)
+                        put("heightInPixels", 1080)
+                    })
+                    put("pixelDensity", JSONObject().apply {
+                        put("dpiX", 2)
+                        put("dpiY", 2)
+                    })
+                })
+            })
+        }.toString()
+    }
 
-    fun start(titleId: String, forwardedIp: String = "") {
+    private fun configureGameAudio() {
+        try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.mode = AudioManager.MODE_NORMAL
+            am.isSpeakerphoneOn = true
+        } catch (e: Exception) {
+            AppLogger.w(tag, "AudioManager setup warn: ${e.message}")
+        }
+    }
+
+    fun start(productIdOrTitleId: String, preferF2p: Boolean = false) {
         stopped.set(false)
-        initWebRtc()
+        sdpPosted.set(false)
+        handshakeSent.set(false)
+        handshakeDone.set(false)
+        firstFrameSeen.set(false)
+        connectedNotified.set(false)
+        keepAliveFailures.set(0)
+        serverIceServers.clear()
 
-        AppLogger.i(tag, "Using baseHost=$baseHost (region=${authState.activeRegion}, savedBaseUri=${authState.regionBaseUri})")
-        val hostLabel = baseHost.removePrefix("https://")
-        emitStage("SESSION", "Memulai sesi $titleId @ $hostLabel...")
+        configureGameAudio()
+        val (egl, f) = WebRtcEngine.ensureReady(context)
+        factory = f
+
+        try {
+            renderer.init(egl.eglBaseContext, object : RendererCommon.RendererEvents {
+                override fun onFirstFrameRendered() {
+                    if (firstFrameSeen.compareAndSet(false, true)) {
+                        AppLogger.i(tag, "First video frame rendered!")
+                        emitStage("PLAYING", "Video aktif • $activeOffering")
+                        notifyConnectedOnce()
+                    }
+                }
+                override fun onFrameResolutionChanged(videoWidth: Int, videoHeight: Int, rotation: Int) {
+                    AppLogger.i(tag, "Video resolution: ${videoWidth}x${videoHeight} rot=$rotation")
+                }
+            })
+            renderer.setEnableHardwareScaler(true)
+            renderer.setMirror(false)
+        } catch (e: Exception) {
+            AppLogger.w(tag, "Renderer init warn: ${e.message}")
+        }
+
+        val candidates = buildOfferingCandidates(preferF2p)
+        val first = candidates.first()
+        activeOffering = first.offering
+        activeGsToken = first.gsToken
+        baseHost = first.baseHost
+
+        emitStage("SESSION", "Menyiapkan sesi $productIdOrTitleId ($activeOffering)...")
         thread {
             try {
+                // 0. Resolve Store productId -> GSSV titleId across cached/live /v2/titles
+                var resolvedTitleId = ""
+                for (cand in candidates) {
+                    if (stopped.get()) return@thread
+                    activeOffering = cand.offering
+                    activeGsToken = cand.gsToken
+                    baseHost = cand.baseHost
+                    val found = lookupGssvTitleId(productIdOrTitleId, cand.offering, cand.baseHost, cand.gsToken)
+                    if (found != null) {
+                        resolvedTitleId = found
+                        AppLogger.i(tag, "Matched $productIdOrTitleId -> $resolvedTitleId in offering=${cand.offering} @ ${cand.baseHost}")
+                        break
+                    }
+                }
+                if (resolvedTitleId.isBlank()) {
+                    activeOffering = first.offering
+                    activeGsToken = first.gsToken
+                    baseHost = first.baseHost
+                    resolvedTitleId = productIdOrTitleId
+                    AppLogger.w(tag, "Title $productIdOrTitleId not matched in any offering; trying direct launch on $activeOffering")
+                }
+
+                val clientSessionId = UUID.randomUUID().toString()
+                val tzOffsetMin = -(TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000)
+                val fallbackRegions = JSONArray()
+                for (r in authState.regions) {
+                    if (!r.equals(authState.activeRegion, ignoreCase = true) && fallbackRegions.length() < 4) {
+                        fallbackRegions.put(r)
+                    }
+                }
+
+                val hostLabel = baseHost.removePrefix("https://")
+                AppLogger.i(tag, "Launching sessionId=$clientSessionId offering=$activeOffering title=$resolvedTitleId host=$hostLabel")
+                emitStage("SESSION", "$activeOffering • $resolvedTitleId @ $hostLabel")
+
                 // 1. POST /v5/sessions/cloud/play
                 val startBody = JSONObject().apply {
-                    put("titleId", titleId)
+                    put("titleId", resolvedTitleId)
                     put("systemUpdateGroup", "")
-                    put("clientSessionId", UUID.randomUUID().toString())
+                    put("clientSessionId", clientSessionId)
                     put("settings", JSONObject().apply {
                         put("nanoVersion", "V3;WebrtcTransport.dll")
                         put("enableTextToSpeech", false)
                         put("highContrast", 0)
                         put("locale", "en-US")
                         put("useIceConnection", false)
-                        put("timezoneOffsetMinutes", -(TimeZone.getDefault().rawOffset / 60000))
+                        put("timezoneOffsetMinutes", tzOffsetMin)
                         put("sdkType", "web")
                         put("osName", "android")
                     })
                     put("serverId", "")
-                    put("fallbackRegionNames", JSONArray())
+                    put("fallbackRegionNames", fallbackRegions)
                 }
-                val startRes = httpJson("POST", "$baseHost/v5/sessions/cloud/play", startBody, forwardedIp)
+                val startRes = httpJson(
+                    method = "POST",
+                    urlStr = "$baseHost/v5/sessions/cloud/play",
+                    body = startBody,
+                    extraHeaders = mapOf("X-MS-Device-Info" to buildDeviceInfoHeader())
+                )
                 sessionPath = startRes.optString("sessionPath").trimStart('/')
                 if (sessionPath.isBlank()) {
                     val sid = startRes.optString("sessionId")
-                    if (sid.isNotBlank()) {
-                        sessionPath = "v5/sessions/cloud/$sid"
-                    }
+                    if (sid.isNotBlank()) sessionPath = "v5/sessions/cloud/$sid"
                 }
                 if (sessionPath.isBlank()) {
-                    fail("Response sessions/cloud/play tidak berisi sessionPath: ${startRes.toString().take(160)}")
+                    fail("Response sessions/cloud/play tanpa sessionPath: ${startRes.toString().take(160)}")
                     return@thread
                 }
-                AppLogger.d(tag, "Session created: $sessionPath")
+                AppLogger.i(tag, "Session created: $sessionPath ($activeOffering @ $hostLabel)")
                 emitStage("PROVISIONING", "Sesi dibuat • menunggu server siap...")
 
-                // 2. Poll /state until ReadyToConnect / Provisioned
+                // 2. State-based /state polling (WaitingForResources up to 30 minutes)
+                val maxWaitMs = 30 * 60 * 1000L
+                val pollStart = System.currentTimeMillis()
                 var ready = false
-                for (attempt in 1..40) {
-                    if (stopped.get()) return@thread
-                    val stRes = httpJson("GET", "$baseHost/$sessionPath/state", null, forwardedIp)
+                var attempt = 0
+                while (!stopped.get()) {
+                    attempt++
+                    val elapsedMs = System.currentTimeMillis() - pollStart
+                    if (elapsedMs > maxWaitMs) {
+                        fail("Timeout antrean server (melebihi 30 menit)")
+                        return@thread
+                    }
+                    val stRes = try {
+                        httpJson("GET", "$baseHost/$sessionPath/state", null, retryOnTransient = true)
+                    } catch (e: Exception) {
+                        val m = e.message.orEmpty()
+                        if (m.contains("HTTP 404")) {
+                            fail("Sesi berakhir di server saat antre (session expired)")
+                            return@thread
+                        }
+                        throw e
+                    }
                     val state = stRes.optString("state", "Unknown")
-                    AppLogger.d(tag, "Poll #$attempt state=$state")
+                    val errDetails = stRes.optJSONObject("errorDetails")
+                    val errCode = errDetails?.opt("code")
+                    val hasRealError = errCode != null && errCode != JSONObject.NULL &&
+                        errCode.toString().isNotBlank() && errCode.toString() != "0"
+
+                    AppLogger.d(tag, "Poll #$attempt state=$state elapsed=${elapsedMs / 1000}s")
                     when {
                         state.equals("ReadyToConnect", true) || state.equals("Provisioned", true) -> {
                             ready = true
                             break
                         }
-                        state.equals("Failed", true) -> {
-                            val err = stRes.optJSONObject("errorDetails")?.optString("message").orEmpty()
-                            fail("Server provisioning gagal: ${err.ifBlank { stRes.toString().take(140) }}")
+                        state.equals("Failed", true) || hasRealError -> {
+                            val msg = errDetails?.optString("message").orEmpty()
+                            fail("Server provisioning gagal (${errCode ?: state}): ${msg.ifBlank { stRes.toString().take(140) }}")
                             return@thread
                         }
-                        else -> {
-                            val waitSec = stRes.optInt("waitingTimes", 0)
-                            val detail = if (waitSec > 0) "Antrean server: ${waitSec}s ($state)" else "Menunggu resource ($state) • #$attempt"
+                        state.equals("WaitingForResources", true) -> {
+                            val waitSec = extractWaitSeconds(stRes)
+                            val detail = if (waitSec > 0) "Antrean server: ~${waitSec}s ($state)" else "Dalam antrean server ($state) • ${elapsedMs / 1000}s"
                             emitStage("PROVISIONING", detail)
+                            Thread.sleep(4000L)
+                        }
+                        else -> {
+                            emitStage("PROVISIONING", "Menyiapkan server ($state) • #$attempt")
+                            Thread.sleep(1500L)
                         }
                     }
-                    Thread.sleep(1500L)
                 }
 
+                if (stopped.get()) return@thread
                 if (!ready) {
                     fail("Timeout menunggu server ReadyToConnect")
                     return@thread
                 }
 
-                // 3. Optional /configuration check
-                try {
-                    httpJson("GET", "$baseHost/$sessionPath/configuration", null, forwardedIp)
-                } catch (e: Exception) {
-                    AppLogger.w(tag, "configuration fetch skipped: ${e.message}")
-                }
+                // 3. Parse /configuration for server details & TURN/ICE servers if provided
+                fetchAndParseConfiguration()
 
-                // 4. Create WebRTC PeerConnection & DataChannels
-                emitStage("WEBRTC", "Menyiapkan PeerConnection & SDP offer...")
+                // 4. Create WebRTC PeerConnection & 4 protocol-tagged DataChannels
+                emitStage("WEBRTC", "Menyiapkan PeerConnection & DataChannel...")
                 mainHandler.post {
                     if (!stopped.get()) {
-                        createPeerConnectionAndOffer(forwardedIp)
+                        createPeerConnectionAndOffer()
                     }
                 }
             } catch (e: Exception) {
@@ -194,32 +403,96 @@ class XboxStreamClient(
         }
     }
 
-    private fun initWebRtc() {
-        val egl = EglBase.create()
-        eglBase = egl
-        renderer.init(egl.eglBaseContext, null)
-        renderer.setEnableHardwareScaler(true)
-        renderer.setMirror(false)
-
-        val initOpts = PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
-            .setEnableInternalTracer(false)
-            .createInitializationOptions()
-        PeerConnectionFactory.initialize(initOpts)
-
-        val decoderFactory = DefaultVideoDecoderFactory(egl.eglBaseContext)
-        val encoderFactory = DefaultVideoEncoderFactory(egl.eglBaseContext, true, true)
-        factory = PeerConnectionFactory.builder()
-            .setVideoDecoderFactory(decoderFactory)
-            .setVideoEncoderFactory(encoderFactory)
-            .createPeerConnectionFactory()
+    private fun extractWaitSeconds(stRes: JSONObject): Int {
+        val wt = stRes.opt("waitingTimes") ?: return 0
+        if (wt is Number) return wt.toInt()
+        if (wt is JSONObject) {
+            return wt.optInt("estimatedTotalWaitTimeInSeconds", 0)
+        }
+        return 0
     }
 
-    private fun createPeerConnectionAndOffer(forwardedIp: String) {
+    private fun fetchAndParseConfiguration() {
+        try {
+            val cfg = httpJson("GET", "$baseHost/$sessionPath/configuration", null, retryOnTransient = true)
+            val sd = cfg.optJSONObject("serverDetails")
+            if (sd != null) {
+                val ip = sd.optString("ipAddress")
+                val port = sd.optInt("port", 0)
+                if (ip.isNotBlank()) {
+                    AppLogger.i(tag, "ServerDetails: $ip:$port")
+                }
+                val iceArr = sd.optJSONArray("iceServers") ?: JSONArray()
+                for (i in 0 until iceArr.length()) {
+                    val obj = iceArr.optJSONObject(i) ?: continue
+                    val urls = mutableListOf<String>()
+                    val rawUrls = obj.opt("urls")
+                    if (rawUrls is JSONArray) {
+                        for (j in 0 until rawUrls.length()) {
+                            val u = rawUrls.optString(j)
+                            if (u.isNotBlank()) urls.add(u)
+                        }
+                    } else if (rawUrls is String && rawUrls.isNotBlank()) {
+                        urls.add(rawUrls)
+                    }
+                    if (urls.isNotEmpty()) {
+                        val b = PeerConnection.IceServer.builder(urls)
+                        val user = obj.optString("username")
+                        val pass = obj.optString("credential")
+                        if (user.isNotBlank()) b.setUsername(user)
+                        if (pass.isNotBlank()) b.setPassword(pass)
+                        serverIceServers.add(b.createIceServer())
+                    }
+                }
+                if (serverIceServers.isNotEmpty()) {
+                    AppLogger.i(tag, "Loaded ${serverIceServers.size} ICE/TURN server(s) from /configuration")
+                }
+            }
+        } catch (e: Exception) {
+            AppLogger.w(tag, "configuration fetch skipped: ${e.message}")
+        }
+    }
+
+    private data class OfferingCandidate(val offering: String, val gsToken: String, val baseHost: String)
+
+    private fun buildOfferingCandidates(preferF2p: Boolean): List<OfferingCandidate> {
+        val list = mutableListOf<OfferingCandidate>()
+        val gpu = if (authState.gsToken.isNotBlank()) {
+            OfferingCandidate(
+                offering = authState.offeringId.ifBlank { "xgpuweb" },
+                gsToken = authState.gsToken,
+                baseHost = resolveBaseHost(authState.regionBaseUri, authState.activeRegion)
+            )
+        } else null
+        val f2p = if (authState.f2pGsToken.isNotBlank()) {
+            OfferingCandidate(
+                offering = "xgpuwebf2p",
+                gsToken = authState.f2pGsToken,
+                baseHost = resolveBaseHost(authState.f2pRegionBaseUri.ifBlank { authState.regionBaseUri }, authState.activeRegion)
+            )
+        } else null
+
+        if (preferF2p) {
+            f2p?.let { list.add(it) }
+            gpu?.let { list.add(it) }
+        } else {
+            gpu?.let { list.add(it) }
+            f2p?.let { list.add(it) }
+        }
+        if (list.isEmpty()) {
+            list.add(OfferingCandidate("xgpuweb", authState.gsToken, resolveBaseHost(authState.regionBaseUri, authState.activeRegion)))
+        }
+        return list.distinctBy { it.offering }
+    }
+
+    private fun createPeerConnectionAndOffer() {
         val f = factory ?: return fail("PeerConnectionFactory belum siap")
-        val iceServers = listOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
-        )
+        val iceServers = mutableListOf<PeerConnection.IceServer>().apply {
+            addAll(serverIceServers)
+            add(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
+            add(PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer())
+            add(PeerConnection.IceServer.builder("stun:stun.xboxlive.com:3478").createIceServer())
+        }
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
@@ -227,29 +500,39 @@ class XboxStreamClient(
 
         val pc = f.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
             override fun onSignalingChange(state: PeerConnection.SignalingState?) {
-                AppLogger.d(tag, "SignalingState: $state")
+                if (!stopped.get()) AppLogger.d(tag, "SignalingState: $state")
             }
 
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
-                AppLogger.d(tag, "IceConnectionState: $state")
+                if (stopped.get()) return
+                AppLogger.i(tag, "IceConnectionState: $state")
                 when (state) {
                     PeerConnection.IceConnectionState.CHECKING -> emitStage("ICE", "Menghubungkan jalur ICE...")
                     PeerConnection.IceConnectionState.CONNECTED,
                     PeerConnection.IceConnectionState.COMPLETED -> {
-                        emitStage("PLAYING", "Terhubung • Hardware Decode aktif")
-                        mainHandler.post { listener.onStreamConnected() }
-                        startKeepAlive(forwardedIp)
+                        if (!firstFrameSeen.get()) {
+                            emitStage("PLAYING", "ICE terhubung • menunggu handshake & frame video...")
+                        }
+                        startKeepAlive()
                     }
-                    PeerConnection.IceConnectionState.FAILED -> fail("Koneksi ICE gagal (NAT / firewall)")
-                    PeerConnection.IceConnectionState.DISCONNECTED -> emitStage("ICE", "Koneksi terputus sementara...")
+                    PeerConnection.IceConnectionState.FAILED -> fail("Koneksi ICE gagal (NAT / firewall / butuh TURN)")
+                    PeerConnection.IceConnectionState.DISCONNECTED -> emitStage("ICE", "Koneksi ICE terputus sementara...")
                     else -> {}
+                }
+            }
+
+            override fun onConnectionChange(newState: PeerConnection.PeerConnectionState?) {
+                if (stopped.get()) return
+                AppLogger.d(tag, "PeerConnectionState: $newState")
+                if (newState == PeerConnection.PeerConnectionState.FAILED) {
+                    fail("PeerConnection gagal tersambung")
                 }
             }
 
             override fun onIceConnectionReceivingChange(receiving: Boolean) {}
 
             override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {
-                AppLogger.d(tag, "IceGatheringState: $state")
+                if (!stopped.get()) AppLogger.d(tag, "IceGatheringState: $state")
             }
 
             override fun onIceCandidate(candidate: IceCandidate?) {
@@ -261,63 +544,77 @@ class XboxStreamClient(
                 }
                 synchronized(pendingLocalCandidates) {
                     pendingLocalCandidates.add(candObj)
-                    if (!iceFlushScheduled) {
-                        iceFlushScheduled = true
-                        mainHandler.postDelayed({ flushLocalIceCandidates(forwardedIp) }, 250L)
-                    }
+                    scheduleIceFlushIfReady()
                 }
             }
 
             override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
             override fun onAddStream(stream: MediaStream?) {}
             override fun onRemoveStream(stream: MediaStream?) {}
-
             override fun onDataChannel(dc: DataChannel?) {
-                AppLogger.d(tag, "Remote DataChannel: ${dc?.label()}")
+                if (!stopped.get()) AppLogger.d(tag, "Remote DataChannel: ${dc?.label()}")
             }
-
             override fun onRenegotiationNeeded() {}
 
             override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {
+                if (stopped.get()) return
                 val track = receiver?.track() ?: return
-                AppLogger.d(tag, "onAddTrack: kind=${track.kind()} id=${track.id()}")
+                AppLogger.i(tag, "onAddTrack: kind=${track.kind()} id=${track.id()}")
                 if (track.kind() == MediaStreamTrack.VIDEO_TRACK_KIND && track is VideoTrack) {
                     remoteVideoTrack = track
                     mainHandler.post {
-                        track.addSink(renderer)
+                        if (!stopped.get()) {
+                            try { track.addSink(renderer) } catch (e: Exception) {
+                                AppLogger.w(tag, "addSink warn: ${e.message}")
+                            }
+                        }
                     }
                 } else if (track.kind() == MediaStreamTrack.AUDIO_TRACK_KIND && track is AudioTrack) {
                     remoteAudioTrack = track
-                    track.setEnabled(true)
+                    try { track.setEnabled(true) } catch (_: Exception) {}
                 }
             }
         }) ?: return fail("Gagal membuat PeerConnection")
 
         peerConnection = pc
 
-        // Create XStreaming-compatible DataChannels before Offer
-        val dcInit = DataChannel.Init().apply { ordered = true }
-        inputChannel = pc.createDataChannel("input", dcInit)
-        controlChannel = pc.createDataChannel("control", dcInit)
-        messageChannel = pc.createDataChannel("message", dcInit)
-        chatChannel = pc.createDataChannel("chat", dcInit)
+        chatChannel = pc.createDataChannel("chat", DataChannel.Init().apply { ordered = true; protocol = "chatV1" })
+        controlChannel = pc.createDataChannel("control", DataChannel.Init().apply { ordered = true; protocol = "controlV1" })
+        inputChannel = pc.createDataChannel("input", DataChannel.Init().apply { ordered = true; protocol = "1.0" })
+        messageChannel = pc.createDataChannel("message", DataChannel.Init().apply { ordered = true; protocol = "messageV1" })
 
-        controlChannel?.registerObserver(object : DataChannel.Observer {
-            override fun onBufferedAmountChange(previousAmount: Long) {}
-            override fun onStateChange() {
-                if (controlChannel?.state() == DataChannel.State.OPEN) {
-                    AppLogger.d(tag, "Control channel OPEN — sending authorizationRequest")
-                    val authReq = JSONObject().apply {
-                        put("message", "authorizationRequest")
-                        put("accessKey", "4FE36350-9806-4473-B8A3-97E444D36A72")
-                    }.toString()
-                    controlChannel?.send(DataChannel.Buffer(ByteBuffer.wrap(authReq.toByteArray(Charsets.UTF_8)), false))
+        val channelObserver = { name: String ->
+            object : DataChannel.Observer {
+                override fun onBufferedAmountChange(previousAmount: Long) {}
+                override fun onStateChange() {
+                    if (stopped.get()) return
+                    val state = when (name) {
+                        "chat" -> chatChannel?.state()
+                        "control" -> controlChannel?.state()
+                        "input" -> inputChannel?.state()
+                        else -> messageChannel?.state()
+                    }
+                    AppLogger.d(tag, "DataChannel[$name] state=$state")
+                    if (state == DataChannel.State.OPEN) {
+                        maybeSendMessageHandshake()
+                    }
+                }
+                override fun onMessage(buffer: DataChannel.Buffer?) {
+                    if (stopped.get() || buffer == null) return
+                    if (name == "message" && !buffer.binary) {
+                        handleMessageChannelText(buffer)
+                    } else if (name == "input" && buffer.binary) {
+                        handleInputChannelBinary(buffer)
+                    }
                 }
             }
-            override fun onMessage(buffer: DataChannel.Buffer?) {}
-        })
+        }
 
-        // RecvOnly transceivers for video + audio
+        chatChannel?.registerObserver(channelObserver("chat"))
+        controlChannel?.registerObserver(channelObserver("control"))
+        inputChannel?.registerObserver(channelObserver("input"))
+        messageChannel?.registerObserver(channelObserver("message"))
+
         pc.addTransceiver(
             MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
             RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)
@@ -337,7 +634,7 @@ class XboxStreamClient(
                 if (desc == null || stopped.get()) return
                 pc.setLocalDescription(object : SdpObserver {
                     override fun onSetSuccess() {
-                        sendOfferAndPollAnswer(desc.description, forwardedIp)
+                        sendOfferAndPollAnswer(desc.description)
                     }
                     override fun onSetFailure(err: String?) { fail("setLocalDescription gagal: $err") }
                     override fun onCreateSuccess(p0: SessionDescription?) {}
@@ -350,7 +647,181 @@ class XboxStreamClient(
         }, constraints)
     }
 
-    private fun sendOfferAndPollAnswer(sdpOffer: String, forwardedIp: String) {
+    private fun scheduleIceFlushIfReady() {
+        if (!sdpPosted.get() || iceFlushScheduled || stopped.get()) return
+        iceFlushScheduled = true
+        val r = Runnable { flushLocalIceCandidates() }
+        iceFlushRunnable = r
+        mainHandler.postDelayed(r, 200L)
+    }
+
+    private fun maybeSendMessageHandshake() {
+        if (handshakeSent.get() || stopped.get()) return
+        val allOpen =
+            chatChannel?.state() == DataChannel.State.OPEN &&
+            controlChannel?.state() == DataChannel.State.OPEN &&
+            inputChannel?.state() == DataChannel.State.OPEN &&
+            messageChannel?.state() == DataChannel.State.OPEN
+        if (!allOpen) return
+        if (!handshakeSent.compareAndSet(false, true)) return
+
+        val handshake = JSONObject().apply {
+            put("type", "Handshake")
+            put("version", "messageV1")
+            put("id", "be0bfc6d-1e83-4c8a-90ed-fa8601c5a179")
+            put("cv", "0")
+        }.toString()
+        sendText(messageChannel, handshake)
+        AppLogger.i(tag, "All 4 DataChannels OPEN — sent messageV1 Handshake")
+
+        // Guard against silent handshake stall
+        val timeout = Runnable {
+            if (!stopped.get() && !handshakeDone.get()) {
+                AppLogger.w(tag, "HandshakeAck timeout (15s) — attempting post-handshake init anyway")
+                if (handshakeDone.compareAndSet(false, true)) {
+                    sendPostHandshakeInit()
+                }
+            }
+        }
+        handshakeTimeoutRunnable = timeout
+        mainHandler.postDelayed(timeout, 15000L)
+    }
+
+    private fun handleMessageChannelText(buffer: DataChannel.Buffer) {
+        val bytes = ByteArray(buffer.data.remaining())
+        buffer.data.get(bytes)
+        val raw = String(bytes, Charsets.UTF_8)
+        AppLogger.d(tag, "message<- ${raw.take(180)}")
+        try {
+            val obj = JSONObject(raw)
+            val type = obj.optString("type")
+            if (type.equals("HandshakeAck", ignoreCase = true) && handshakeDone.compareAndSet(false, true)) {
+                handshakeTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+                AppLogger.i(tag, "HandshakeAck received — sending client config & control init")
+                sendPostHandshakeInit()
+            }
+        } catch (e: Exception) {
+            AppLogger.w(tag, "message parse warn: ${e.message}")
+        }
+    }
+
+    private fun sendPostHandshakeInit() {
+        // 1. Essential client config messages on messageChannel
+        sendText(messageChannel, JSONObject().apply {
+            put("type", "Message")
+            put("id", UUID.randomUUID().toString())
+            put("target", "/streaming/systemUi/configuration")
+            put("content", JSONObject().apply { put("version", JSONArray().put(0).put(2).put(0)) }.toString())
+        }.toString())
+        sendText(messageChannel, JSONObject().apply {
+            put("type", "Message")
+            put("id", UUID.randomUUID().toString())
+            put("target", "/streaming/properties/orientationchanged")
+            put("content", JSONObject().apply { put("orientation", 0) }.toString())
+        }.toString())
+        sendText(messageChannel, JSONObject().apply {
+            put("type", "Message")
+            put("id", UUID.randomUUID().toString())
+            put("target", "/streaming/characteristics/touchinputenabledchanged")
+            put("content", JSONObject().apply { put("touchInputEnabled", false) }.toString())
+        }.toString())
+        sendText(messageChannel, JSONObject().apply {
+            put("type", "Message")
+            put("id", UUID.randomUUID().toString())
+            put("target", "/streaming/characteristics/clientdevicecapabilities")
+            put("content", JSONObject().toString())
+        }.toString())
+        sendText(messageChannel, JSONObject().apply {
+            put("type", "Message")
+            put("id", UUID.randomUUID().toString())
+            put("target", "/streaming/characteristics/dimensionschanged")
+            put("content", JSONObject().apply {
+                put("horizontal", 1920)
+                put("vertical", 1080)
+                put("preferredWidth", 1920)
+                put("preferredHeight", 1080)
+                put("safeAreaLeft", 0)
+                put("safeAreaTop", 0)
+                put("safeAreaRight", 1920)
+                put("safeAreaBottom", 1080)
+                put("supportsCustomResolution", true)
+            }.toString())
+        }.toString())
+
+        // 2. Control authorizationRequest
+        sendText(controlChannel, JSONObject().apply {
+            put("message", "authorizationRequest")
+            put("accessKey", "4FE36350-9806-4473-B8A3-97E444D36A72")
+        }.toString())
+
+        // 3. Gamepad registration sequence (added -> removed -> added)
+        for (wasAdded in listOf(true, false, true)) {
+            sendText(controlChannel, JSONObject().apply {
+                put("message", "gamepadChanged")
+                put("gamepadIndex", 0)
+                put("wasAdded", wasAdded)
+            }.toString())
+        }
+
+        // 4. Keyframe request
+        requestKeyframe()
+
+        // 5. Client metadata binary report (15 bytes: 14-byte header + maxTouchPoints)
+        val meta = ByteBuffer.allocate(15).order(ByteOrder.LITTLE_ENDIAN)
+        meta.putShort(8.toShort()) // ReportClientMetadata
+        meta.putInt(inputSequence.incrementAndGet())
+        meta.putDouble(SystemClock.elapsedRealtime().toDouble())
+        meta.put(10.toByte())
+        meta.flip()
+        try {
+            inputChannel?.send(DataChannel.Buffer(meta, true))
+        } catch (e: Exception) {
+            AppLogger.w(tag, "clientMetadata send warn: ${e.message}")
+        }
+
+        emitStage("PLAYING", "Handshake selesai • $activeOffering aktif")
+        notifyConnectedOnce()
+    }
+
+    private fun notifyConnectedOnce() {
+        if (connectedNotified.compareAndSet(false, true)) {
+            mainHandler.post { if (!stopped.get()) listener.onStreamConnected() }
+        }
+    }
+
+    private fun handleInputChannelBinary(buffer: DataChannel.Buffer) {
+        val data = buffer.data.order(ByteOrder.LITTLE_ENDIAN)
+        if (data.remaining() < 14) return
+        val type = data.short.toInt() and 0xFFFF
+        data.int
+        data.double
+        if (type == 16 && data.remaining() >= 4) {
+            // Note: Server metadata sends height FIRST, then width
+            val height = data.short.toInt() and 0xFFFF
+            val width = data.short.toInt() and 0xFFFF
+            AppLogger.i(tag, "ServerMetadata: ${width}x${height}")
+        } else if (type == 128) {
+            AppLogger.d(tag, "Rumble vibration report received")
+        }
+    }
+
+    fun requestKeyframe() {
+        sendText(controlChannel, JSONObject().apply {
+            put("message", "videoKeyframeRequested")
+            put("ifrRequested", true)
+        }.toString())
+    }
+
+    private fun sendText(dc: DataChannel?, text: String) {
+        if (stopped.get() || dc == null || dc.state() != DataChannel.State.OPEN) return
+        try {
+            dc.send(DataChannel.Buffer(ByteBuffer.wrap(text.toByteArray(Charsets.UTF_8)), false))
+        } catch (e: Exception) {
+            AppLogger.w(tag, "sendText warn: ${e.message}")
+        }
+    }
+
+    private fun sendOfferAndPollAnswer(sdpOffer: String) {
         emitStage("SDP", "Mengirim SDP offer ke server...")
         thread {
             try {
@@ -374,13 +845,15 @@ class XboxStreamClient(
                         put("message", JSONObject().apply { put("minVersion", 1); put("maxVersion", 1) })
                     })
                 }
-                httpJson("POST", "$baseHost/$sessionPath/sdp", payload, forwardedIp)
+                httpJson("POST", "$baseHost/$sessionPath/sdp", payload, retryOnTransient = true)
+                sdpPosted.set(true)
+                synchronized(pendingLocalCandidates) { scheduleIceFlushIfReady() }
 
-                // Poll GET /sdp until answer arrives
+                // Poll GET /sdp up to 40x (750ms ≈ 30s), accepting 204 / null / ""
                 var answerSdp: String? = null
-                for (i in 1..20) {
+                for (i in 1..40) {
                     if (stopped.get()) return@thread
-                    val res = httpJson("GET", "$baseHost/$sessionPath/sdp", null, forwardedIp)
+                    val res = httpJson("GET", "$baseHost/$sessionPath/sdp", null, retryOnTransient = true)
                     val ex = res.optString("exchangeResponse")
                     if (ex.isNotBlank() && ex != "null") {
                         try {
@@ -397,11 +870,11 @@ class XboxStreamClient(
                             }
                         } catch (_: Exception) {}
                     }
-                    Thread.sleep(600L)
+                    Thread.sleep(750L)
                 }
 
                 if (answerSdp.isNullOrBlank()) {
-                    fail("Server tidak membalas SDP answer")
+                    fail("Server tidak membalas SDP answer (timeout 30 detik)")
                     return@thread
                 }
 
@@ -409,10 +882,11 @@ class XboxStreamClient(
                 val finalAnswer = answerSdp
                 mainHandler.post {
                     val pc = peerConnection ?: return@post
+                    if (stopped.get()) return@post
                     val remoteDesc = SessionDescription(SessionDescription.Type.ANSWER, finalAnswer)
                     pc.setRemoteDescription(object : SdpObserver {
                         override fun onSetSuccess() {
-                            pollRemoteIceCandidates(forwardedIp)
+                            pollRemoteIceCandidates()
                         }
                         override fun onSetFailure(err: String?) {
                             fail("setRemoteDescription gagal: $err")
@@ -427,7 +901,8 @@ class XboxStreamClient(
         }
     }
 
-    private fun flushLocalIceCandidates(forwardedIp: String) {
+    private fun flushLocalIceCandidates() {
+        if (stopped.get() || !sdpPosted.get()) return
         val batch: List<JSONObject>
         synchronized(pendingLocalCandidates) {
             iceFlushScheduled = false
@@ -443,7 +918,7 @@ class XboxStreamClient(
                         put("messageType", "iceCandidate")
                         put("candidate", c.toString())
                     }
-                    httpJson("POST", "$baseHost/$sessionPath/ice", payload, forwardedIp)
+                    httpJson("POST", "$baseHost/$sessionPath/ice", payload, retryOnTransient = true)
                 }
             } catch (e: Exception) {
                 AppLogger.w(tag, "ICE post warning: ${e.message}")
@@ -451,27 +926,47 @@ class XboxStreamClient(
         }
     }
 
-    private fun pollRemoteIceCandidates(forwardedIp: String) {
+    private fun pollRemoteIceCandidates() {
         emitStage("ICE", "Mengambil ICE candidates server...")
         thread {
             try {
-                for (attempt in 1..10) {
+                val seen = HashSet<String>()
+                var pollsAfterFirst = 0
+                for (attempt in 1..25) {
                     if (stopped.get()) return@thread
-                    val res = httpJson("GET", "$baseHost/$sessionPath/ice", null, forwardedIp)
+                    val res = httpJson("GET", "$baseHost/$sessionPath/ice", null, retryOnTransient = true)
                     val ex = res.optString("exchangeResponse")
                     if (ex.isNotBlank() && ex != "null") {
                         val arr = try { JSONArray(ex) } catch (_: Exception) { JSONArray() }
+                        var gotRelayOrSrflx = false
                         for (i in 0 until arr.length()) {
                             val obj = arr.optJSONObject(i) ?: continue
                             val rawCand = obj.optString("candidate")
                             if (rawCand.isBlank() || rawCand.contains("end-of-candidates")) continue
-                            val sdpMid = obj.optString("sdpMid", "0")
+                            if (!seen.add(rawCand)) continue
+                            if (rawCand.contains("typ relay") || rawCand.contains("typ srflx")) {
+                                gotRelayOrSrflx = true
+                            }
+                            val sdpMidRaw = obj.opt("sdpMid")
+                            val sdpMid = if (sdpMidRaw == null || sdpMidRaw == JSONObject.NULL) "0" else sdpMidRaw.toString()
                             val idx = obj.optInt("sdpMLineIndex", 0)
                             mainHandler.post {
-                                peerConnection?.addIceCandidate(IceCandidate(sdpMid, idx, rawCand))
+                                if (!stopped.get()) {
+                                    peerConnection?.addIceCandidate(IceCandidate(sdpMid, idx, rawCand))
+                                }
                             }
                         }
-                        if (arr.length() > 0) return@thread
+                        if (gotRelayOrSrflx) {
+                            AppLogger.i(tag, "Added ${seen.size} remote ICE candidates (incl. srflx/relay)")
+                            return@thread
+                        }
+                    }
+                    if (seen.isNotEmpty()) {
+                        pollsAfterFirst++
+                        if (pollsAfterFirst >= 6) {
+                            AppLogger.i(tag, "Finished ICE polling with ${seen.size} candidates")
+                            return@thread
+                        }
                     }
                     Thread.sleep(700L)
                 }
@@ -481,16 +976,26 @@ class XboxStreamClient(
         }
     }
 
-    private fun startKeepAlive(forwardedIp: String) {
+    private fun startKeepAlive() {
         stopKeepAlive()
         val r = object : Runnable {
             override fun run() {
                 if (stopped.get() || sessionPath.isBlank()) return
                 thread {
                     try {
-                        httpJson("POST", "$baseHost/$sessionPath/keepalive", JSONObject(), forwardedIp)
+                        httpJson("POST", "$baseHost/$sessionPath/keepalive", JSONObject())
+                        keepAliveFailures.set(0)
                     } catch (e: Exception) {
-                        AppLogger.w(tag, "keepalive warn: ${e.message}")
+                        val msg = e.message.orEmpty()
+                        if (msg.contains("HTTP 404")) {
+                            fail("Session expired (keepalive HTTP 404)")
+                        } else {
+                            val n = keepAliveFailures.incrementAndGet()
+                            AppLogger.w(tag, "keepalive warn #$n: $msg")
+                            if (n >= 3) {
+                                fail("Koneksi keepalive gagal 3x berturut-turut")
+                            }
+                        }
                     }
                 }
                 mainHandler.postDelayed(this, 30000L)
@@ -508,29 +1013,39 @@ class XboxStreamClient(
     fun stop() {
         if (stopped.getAndSet(true)) return
         stopKeepAlive()
+        handshakeTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        handshakeTimeoutRunnable = null
+        iceFlushRunnable?.let { mainHandler.removeCallbacks(it) }
+        iceFlushRunnable = null
+        synchronized(pendingLocalCandidates) {
+            pendingLocalCandidates.clear()
+            iceFlushScheduled = false
+        }
+
         val sp = sessionPath
+        val hostCopy = baseHost
+        val tokenCopy = activeGsToken
         sessionPath = ""
+
         if (sp.isNotBlank()) {
-            thread {
+            thread(isDaemon = true) {
                 try {
-                    httpJson("DELETE", "$baseHost/$sp", null, "")
+                    httpJson("DELETE", "$hostCopy/$sp", null, tokenOverride = tokenCopy)
+                    AppLogger.i(tag, "Session deleted: $sp")
                 } catch (_: Exception) {}
             }
         }
-        try {
-            remoteVideoTrack?.removeSink(renderer)
-        } catch (_: Exception) {}
-        try { inputChannel?.close(); inputChannel?.dispose() } catch (_: Exception) {}
-        try { controlChannel?.close(); controlChannel?.dispose() } catch (_: Exception) {}
-        try { messageChannel?.close(); messageChannel?.dispose() } catch (_: Exception) {}
-        try { chatChannel?.close(); chatChannel?.dispose() } catch (_: Exception) {}
-        try { peerConnection?.close(); peerConnection?.dispose() } catch (_: Exception) {}
-        peerConnection = null
-        try { renderer.release() } catch (_: Exception) {}
-        try { eglBase?.release() } catch (_: Exception) {}
-        eglBase = null
-        try { factory?.dispose() } catch (_: Exception) {}
-        factory = null
+
+        mainHandler.post {
+            try { remoteVideoTrack?.removeSink(renderer) } catch (_: Exception) {}
+            try { chatChannel?.close(); chatChannel?.dispose() } catch (_: Exception) {}
+            try { controlChannel?.close(); controlChannel?.dispose() } catch (_: Exception) {}
+            try { inputChannel?.close(); inputChannel?.dispose() } catch (_: Exception) {}
+            try { messageChannel?.close(); messageChannel?.dispose() } catch (_: Exception) {}
+            try { peerConnection?.close(); peerConnection?.dispose() } catch (_: Exception) {}
+            peerConnection = null
+            try { renderer.release() } catch (_: Exception) {}
+        }
     }
 
     private fun emitStage(stage: String, detail: String) {
@@ -542,37 +1057,107 @@ class XboxStreamClient(
         mainHandler.post { if (!stopped.get()) listener.onStreamFailed(reason) }
     }
 
-    private fun httpJson(method: String, urlStr: String, body: JSONObject?, forwardedIp: String): JSONObject {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 10000
-            readTimeout = 15000
-            setRequestProperty("Authorization", "Bearer ${authState.gsToken}")
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("x-gssv-client", "XboxComBrowser")
-            setRequestProperty("Origin", "https://www.xbox.com")
-            setRequestProperty("Referer", "https://www.xbox.com/")
-            if (forwardedIp.isNotBlank()) {
-                setRequestProperty("X-Forwarded-For", forwardedIp)
+    private fun lookupGssvTitleId(inputId: String, offering: String, host: String, token: String): String? {
+        val target = inputId.trim().uppercase()
+        val cacheKey = "$offering|$host"
+        WebRtcEngine.titleLookupCache[cacheKey]?.get(target)?.let { cached ->
+            AppLogger.d(tag, "Cache hit: $inputId -> $cached ($offering)")
+            return cached
+        }
+        return try {
+            val res = httpJson("GET", "$host/v2/titles", null, tokenOverride = token, retryOnTransient = true)
+            val arr = res.optJSONArray("results") ?: JSONArray()
+            val map = HashMap<String, String>(arr.length() * 2)
+            val samples = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val tid = item.optString("titleId")
+                val pid = item.optJSONObject("details")?.optString("productId").orEmpty()
+                if (tid.isNotBlank()) {
+                    map[tid.uppercase()] = tid
+                    if (pid.isNotBlank()) map[pid.uppercase()] = tid
+                    if (samples.size < 5) samples.add("$tid($pid)")
+                }
             }
-            if (body != null && (method == "POST" || method == "PUT")) {
-                doOutput = true
+            if (map.isNotEmpty()) {
+                WebRtcEngine.titleLookupCache[cacheKey] = map
+            }
+            val matched = map[target]
+            if (matched == null) {
+                AppLogger.w(tag, "Title $inputId not found in $host/v2/titles (total=${arr.length()}, samples=${samples.joinToString()})")
+            }
+            matched
+        } catch (e: Exception) {
+            AppLogger.w(tag, "/v2/titles lookup failed at $host: ${e.message}")
+            null
+        }
+    }
+
+    private fun httpJson(
+        method: String,
+        urlStr: String,
+        body: JSONObject?,
+        extraHeaders: Map<String, String> = emptyMap(),
+        tokenOverride: String? = null,
+        retryOnTransient: Boolean = false
+    ): JSONObject {
+        val maxAttempts = if (retryOnTransient) 3 else 1
+        var lastEx: Exception? = null
+        for (attempt in 1..maxAttempts) {
+            var conn: HttpURLConnection? = null
+            try {
+                val token = tokenOverride ?: activeGsToken
+                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = 10000
+                    readTimeout = 15000
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-gssv-client", "XboxComBrowser")
+                    setRequestProperty("Origin", "https://www.xbox.com")
+                    setRequestProperty("Referer", "https://www.xbox.com/")
+                    for ((k, v) in extraHeaders) {
+                        setRequestProperty(k, v)
+                    }
+                    if (body != null && (method == "POST" || method == "PUT")) {
+                        doOutput = true
+                    }
+                }
+                if (body != null && (method == "POST" || method == "PUT")) {
+                    OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+                }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val text = if (stream != null) {
+                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+                } else ""
+                if (code == 202 || code == 204 || text.isBlank()) return JSONObject()
+                if (code in listOf(429, 502, 503) && attempt < maxAttempts) {
+                    AppLogger.w(tag, "Transient HTTP $code on $method $urlStr — retry $attempt/$maxAttempts")
+                    Thread.sleep(600L * attempt)
+                    continue
+                }
+                if (code !in 200..299) {
+                    throw IllegalStateException("HTTP $code ${text.take(160)}")
+                }
+                val ct = conn.contentType.orEmpty()
+                if (!text.trimStart().startsWith("{") && !ct.contains("json", true)) {
+                    throw IllegalStateException("HTTP $code non-JSON response (${ct.take(40)})")
+                }
+                return JSONObject(text)
+            } catch (e: SocketTimeoutException) {
+                lastEx = e
+                if (attempt < maxAttempts) {
+                    Thread.sleep(600L * attempt)
+                    continue
+                }
+            } catch (e: Exception) {
+                throw e
+            } finally {
+                try { conn?.disconnect() } catch (_: Exception) {}
             }
         }
-        if (body != null && (method == "POST" || method == "PUT")) {
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-        }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = if (stream != null) {
-            BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
-        } else ""
-        conn.disconnect()
-        if (code == 202 || code == 204 || text.isBlank()) return JSONObject()
-        if (code !in 200..299) {
-            throw IllegalStateException("HTTP $code ${text.take(160)}")
-        }
-        return JSONObject(text)
+        throw lastEx ?: IllegalStateException("HTTP gagal setelah $maxAttempts percobaan")
     }
 }

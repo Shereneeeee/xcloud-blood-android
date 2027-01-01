@@ -345,6 +345,8 @@ class XboxCatalogClient(private val context: Context) {
             .commit()
     }
 
+    fun evictImageCache() { try { imageCache.evictAll() } catch (_: Exception) {} }
+
     fun getCachedBitmap(url: String): Bitmap? = imageCache.get(url)
 
     fun loadBitmapFromUrl(url: String): Bitmap? {

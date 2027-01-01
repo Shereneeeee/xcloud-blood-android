@@ -87,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nativeStreamFallbackBtn: TextView
     private var activeStreamClient: XboxStreamClient? = null
     private var activeStreamGame: XCloudGameItem? = null
+    private var fallbackVeilRunnable: Runnable? = null
     private lateinit var homePillBtn: TextView
     private var inOAuthLoginMode = false
     private lateinit var activeProfileId: String
@@ -435,7 +436,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta5"
+            override fun getAppVersion(): String = "8.0.0-beta8"
         })
         root.addView(
             nativeShell.rootView,
@@ -678,7 +679,7 @@ class MainActivity : AppCompatActivity() {
         activeStreamGame = game
 
         val st = authManager.loadState()
-        if (!st.signedIn || st.gsToken.isBlank()) {
+        if (!st.signedIn || (st.gsToken.isBlank() && st.f2pGsToken.isBlank())) {
             Toast.makeText(this, "Token native belum aktif — membuka via WebView...", Toast.LENGTH_SHORT).show()
             fallbackToWebViewStream()
             return
@@ -705,8 +706,9 @@ class MainActivity : AppCompatActivity() {
         nativeStreamMetaTv.text = "Offering: ${st.offeringId} • Region: ${st.activeRegion.ifBlank { "AUTO" }} • ID: ${game.id}"
         nativeStreamHud.alpha = 1f
         nativeStreamOverlay.visibility = View.VISIBLE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val ip = getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).getString(keyRegionIp, "").orEmpty()
+        val isF2p = game.category.equals("Gratis", ignoreCase = true) || game.badge.contains("FREE", ignoreCase = true)
         val client = XboxStreamClient(this, st, renderer, object : StreamStateListener {
             override fun onStageChanged(stage: String, detail: String) {
                 AppLogger.i("XboxStreamClient", "[$stage] ${game.title}: $detail")
@@ -729,7 +731,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
         activeStreamClient = client
-        client.start(game.id, ip)
+        client.start(game.id, preferF2p = isF2p)
     }
 
     private fun exitNativeStream(returnToHome: Boolean) {
@@ -741,6 +743,7 @@ class MainActivity : AppCompatActivity() {
             nativeStreamSurfaceContainer.removeAllViews()
         } catch (_: Exception) {}
         nativeStreamOverlay.visibility = View.GONE
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (returnToHome) {
             showNativeHomeShell(withBurst = false)
         }
@@ -767,13 +770,16 @@ class MainActivity : AppCompatActivity() {
         if (headers.isNotEmpty()) webView.loadUrl(game.launchUrl, headers) else webView.loadUrl(game.launchUrl)
         Toast.makeText(this, "Fallback WebView: ${game.title}", Toast.LENGTH_SHORT).show()
 
-        profileIntroOverlay.postDelayed({
+        fallbackVeilRunnable?.let { profileIntroOverlay.removeCallbacks(it) }
+        val veilTask = Runnable {
             fluidBgView.animate().alpha(0f).setDuration(420L).withEndAction {
                 fluidBgView.stop()
                 fluidBgView.visibility = View.GONE
                 fluidBgView.alpha = 1f
             }.start()
-        }, 1600L)
+        }
+        fallbackVeilRunnable = veilTask
+        profileIntroOverlay.postDelayed(veilTask, 1600L)
     }
 
     private fun enterXboxNow(playIntro: Boolean = true) {
@@ -2724,6 +2730,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         try { fluidBgView.stop() } catch (_: Exception) {}
         try { webView.onPause() } catch (_: Exception) {}
     }
@@ -2731,13 +2738,24 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
+        if (::nativeStreamOverlay.isInitialized && nativeStreamOverlay.visibility == View.VISIBLE) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         try { if (fluidBgView.visibility == View.VISIBLE) fluidBgView.start() } catch (_: Exception) {}
         try { webView.onResume() } catch (_: Exception) {}
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            try { catalogClient.evictImageCache() } catch (_: Exception) {}
+        }
     }
 
     override fun onDestroy() {
         try { activeStreamClient?.stop() } catch (_: Exception) {}
         activeStreamClient = null
+        if (isFinishing) { try { WebRtcEngine.shutdown() } catch (_: Exception) {} }
         try { fluidBgView.stop() } catch (_: Exception) {}
         try { profileIntroOverlay.handler?.removeCallbacksAndMessages(null) } catch (_: Exception) {}
         try { webView.destroy() } catch (_: Exception) {}
@@ -2758,7 +2776,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta5"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta8"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -2789,7 +2807,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta5")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta8")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -2799,7 +2817,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta5")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-beta8")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {

@@ -22,6 +22,8 @@ data class XboxAuthState(
     val offeringId: String = "xgpuweb",
     val activeRegion: String = "",
     val regionBaseUri: String = "",
+    val f2pGsToken: String = "",
+    val f2pRegionBaseUri: String = "",
     val regions: List<String> = emptyList(),
     val statusText: String = "Belum login"
 )
@@ -60,8 +62,9 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
         } catch (_: Exception) {}
 
         val gs = p.getString("gs_token", "").orEmpty()
+        val f2pGs = p.getString("f2p_gs_token", "").orEmpty()
         val gt = p.getString("gamertag", "").orEmpty()
-        val ok = gs.isNotBlank()
+        val ok = gs.isNotBlank() || f2pGs.isNotBlank()
         return XboxAuthState(
             signedIn = ok,
             gamertag = gt,
@@ -71,6 +74,8 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
             offeringId = p.getString("offering_id", "xgpuweb").orEmpty(),
             activeRegion = p.getString("active_region", "").orEmpty(),
             regionBaseUri = p.getString("region_base_uri", "").orEmpty(),
+            f2pGsToken = f2pGs,
+            f2pRegionBaseUri = p.getString("f2p_region_base_uri", "").orEmpty(),
             regions = regionList,
             statusText = p.getString("status_text", if (ok) "Terhubung ($gt)" else "Belum login").orEmpty()
         )
@@ -101,6 +106,7 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
         return null
     }
 
+    @Synchronized
     fun exchangeOAuthTokenForGssv(accessToken: String, forwardedIp: String = ""): XboxAuthState {
         return try {
             // Step 1: OAuth RPS -> XBL User Token
@@ -185,8 +191,8 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                 return saveError("Gagal mengambil XSTS Token GSSV")
             }
 
-            // Step 4: Try Game Pass Ultimate & F2P offerings with user's region IP + auto fallback supported region IPs (JP / US / KR)
-            val offerings = listOf("xgpuweb", "xgpuwebf2p", "xhome")
+            // Step 4: Fetch BOTH xgpuweb (Game Pass Ultimate) & xgpuwebf2p (Free-to-Play like Fortnite)
+            val offerings = listOf("xgpuweb", "xgpuwebf2p")
             val ipCandidates = buildList {
                 if (forwardedIp.isNotBlank()) add(forwardedIp)
                 add("103.5.140.1")     // Japan
@@ -197,6 +203,15 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
 
             val displayName = gamertag.ifBlank { "Akun Xbox" }
             var lastErr = "Tidak ada offering GSSV tersedia"
+
+            var primaryOffering = "xgpuweb"
+            var primaryGsToken = ""
+            var primaryBaseUri = ""
+            var primaryRegion = ""
+            var primaryRegions = emptyList<String>()
+            var f2pGsToken = ""
+            var f2pBaseUri = ""
+            var usedBypassTag = ""
 
             for (offering in offerings) {
                 for (ipTry in ipCandidates) {
@@ -245,39 +260,26 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                             if (defaultBaseUri.isBlank()) {
                                 defaultBaseUri = regionUris[defaultRegion].orEmpty().ifBlank { regionUris.values.firstOrNull().orEmpty() }
                             }
-                            AppLogger.i(tag, "GSSV $offering defaultRegion=$defaultRegion baseUri=$defaultBaseUri totalRegions=${regionNames.size}")
-
-                            val regionsJson = JSONArray()
-                            for (r in regionNames) regionsJson.put(r)
-                            val regionTag = if (ipTry.isNotBlank() && forwardedIp.isBlank()) " • Bypass JP/KR/US" else ""
-                            val status = "Terhubung • $displayName ($offering)$regionTag"
-
-                            prefs().edit()
-                                .putString("oauth_token", accessToken)
-                                .putString("gs_token", gsToken)
-                                .putString("gamertag", displayName)
-                                .putString("xuid", xuid)
-                                .putString("uhs", uhs)
-                                .putString("offering_id", offering)
-                                .putString("active_region", defaultRegion)
-                                .putString("region_base_uri", defaultBaseUri)
-                                .putString("regions_json", regionsJson.toString())
-                                .putString("status_text", status)
-                                .putLong("updated_at", System.currentTimeMillis())
-                                .commit()
-
-                            return XboxAuthState(
-                                signedIn = true,
-                                gamertag = displayName,
-                                xuid = xuid,
-                                uhs = uhs,
-                                gsToken = gsToken,
-                                offeringId = offering,
-                                activeRegion = defaultRegion,
-                                regionBaseUri = defaultBaseUri,
-                                regions = regionNames,
-                                statusText = status
-                            )
+                            AppLogger.i(tag, "GSSV $offering OK defaultRegion=$defaultRegion baseUri=$defaultBaseUri totalRegions=${regionNames.size}")
+                            if (offering == "xgpuwebf2p") {
+                                f2pGsToken = gsToken
+                                f2pBaseUri = defaultBaseUri
+                            } else {
+                                primaryOffering = offering
+                                primaryGsToken = gsToken
+                                primaryRegion = defaultRegion
+                                primaryBaseUri = defaultBaseUri
+                                primaryRegions = regionNames
+                            }
+                            if (ipTry.isNotBlank() && forwardedIp.isBlank() && usedBypassTag.isBlank()) {
+                                usedBypassTag = " • Bypass JP/KR/US"
+                            }
+                            if (primaryRegion.isBlank()) {
+                                primaryRegion = defaultRegion
+                                primaryBaseUri = defaultBaseUri
+                                primaryRegions = regionNames
+                            }
+                            break
                         }
                     } catch (e: Exception) {
                         val m = e.message ?: "error"
@@ -285,6 +287,50 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                         AppLogger.w(tag, "GSSV $offering (ip=$ipTry) failed: $m")
                     }
                 }
+            }
+
+            if (primaryGsToken.isNotBlank() || f2pGsToken.isNotBlank()) {
+                if (primaryGsToken.isBlank() && f2pGsToken.isNotBlank()) {
+                    primaryOffering = "xgpuwebf2p"
+                }
+                val labelOfferings = buildList {
+                    if (primaryGsToken.isNotBlank()) add(primaryOffering)
+                    if (f2pGsToken.isNotBlank()) add("xgpuwebf2p")
+                }.distinct().joinToString("+")
+                val regionsJson = JSONArray()
+                for (r in primaryRegions) regionsJson.put(r)
+                val status = "Terhubung • $displayName ($labelOfferings)$usedBypassTag"
+
+                prefs().edit()
+                    .putString("oauth_token", accessToken)
+                    .putString("gs_token", primaryGsToken)
+                    .putString("f2p_gs_token", f2pGsToken)
+                    .putString("gamertag", displayName)
+                    .putString("xuid", xuid)
+                    .putString("uhs", uhs)
+                    .putString("offering_id", primaryOffering)
+                    .putString("active_region", primaryRegion)
+                    .putString("region_base_uri", primaryBaseUri)
+                    .putString("f2p_region_base_uri", f2pBaseUri)
+                    .putString("regions_json", regionsJson.toString())
+                    .putString("status_text", status)
+                    .putLong("updated_at", System.currentTimeMillis())
+                    .commit()
+
+                return XboxAuthState(
+                    signedIn = true,
+                    gamertag = displayName,
+                    xuid = xuid,
+                    uhs = uhs,
+                    gsToken = primaryGsToken,
+                    offeringId = primaryOffering,
+                    activeRegion = primaryRegion,
+                    regionBaseUri = primaryBaseUri,
+                    f2pGsToken = f2pGsToken,
+                    f2pRegionBaseUri = f2pBaseUri,
+                    regions = primaryRegions,
+                    statusText = status
+                )
             }
 
             // Simpan identitas XBL walaupun GSSV menawarkan 403 (mis. akun non-GPU di region terbatas)
@@ -345,5 +391,13 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
             throw IllegalStateException("HTTP $code ${text.take(120)}")
         }
         return if (text.isNotBlank()) JSONObject(text) else JSONObject()
+    }
+
+    private fun describeXboxError(raw: String): String = when {
+        raw.contains("2148916233") -> "Akun ini belum memiliki profil Xbox ($raw)"
+        raw.contains("2148916235") -> "Layanan Xbox tidak tersedia di region akun ini ($raw)"
+        raw.contains("2148916236") || raw.contains("2148916237") -> "Akun membutuhkan verifikasi usia dewasa ($raw)"
+        raw.contains("2148916238") -> "Akun anak membutuhkan izin keluarga ($raw)"
+        else -> raw
     }
 }
