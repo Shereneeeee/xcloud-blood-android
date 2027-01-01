@@ -81,6 +81,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var profileGateOverlay: FrameLayout
     private lateinit var profileIntroOverlay: FrameLayout
     private lateinit var fluidBgView: FluidAuroraView
+    private lateinit var customBgImageView: ImageView
+    private lateinit var customBgDimView: View
+    private var activeCustomStudio: CustomThemeStudio? = null
+    private val reqPickCustomThemeMedia = 3099
     private lateinit var authManager: XboxAuthManager
     private lateinit var catalogClient: XboxCatalogClient
     private lateinit var nativeShell: NativeShellStage
@@ -390,8 +394,34 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(cookieBtn, lp)
 
+        // Custom user photo/GIF background layer (dibawah fluidBgView agar partikel & efek kustom tampil di atas)
+        customBgImageView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.MATRIX
+            visibility = View.GONE
+        }
+        root.addView(
+            customBgImageView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        customBgDimView = View(this).apply {
+            setBackgroundColor(Color.BLACK)
+            alpha = 0.32f
+            visibility = View.GONE
+        }
+        root.addView(
+            customBgDimView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
         // Live procedural fluid aurora background (ala PS5, berjalan mulus antar stage tanpa cut)
         fluidBgView = FluidAuroraView(this).apply {
+            setCustomThemeConfig(CustomThemeConfig.load(this@MainActivity))
             setThemeMode(StreamSettings.load(this@MainActivity, profilePrefsName()).appTheme)
             visibility = View.GONE
         }
@@ -401,6 +431,10 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
+        )
+        refreshCustomThemeBackground(
+            StreamSettings.load(this@MainActivity, profilePrefsName()).appTheme,
+            CustomThemeConfig.load(this@MainActivity)
         )
 
         // Tombol ringkas kembali ke Native Home saat sedang berada di WebView Stream / Login
@@ -525,12 +559,49 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta31"
+            override fun getAppVersion(): String = "8.0.0-beta32"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
                 webView.settings.userAgentString = settings.userAgent(activeClientBuild)
+                val cfg = CustomThemeConfig.load(this@MainActivity)
+                fluidBgView.setCustomThemeConfig(cfg)
                 fluidBgView.setThemeMode(settings.appTheme)
+                refreshCustomThemeBackground(settings.appTheme, cfg)
+            }
+            override fun onOpenCustomThemeStudio() {
+                val acc = try { Color.parseColor(activeProfileColor) } catch (_: Exception) { Color.parseColor("#3B82F6") }
+                val st = CustomThemeStudio(
+                    context = this@MainActivity,
+                    userName = activeProfileName,
+                    accentColor = acc,
+                    onPickMedia = {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                        }
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, reqPickCustomThemeMedia)
+                        } catch (_: Exception) {
+                            Toast.makeText(this@MainActivity, "Tidak dapat membuka pemilih file", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onApply = { cfg ->
+                        onCustomThemeApplied(cfg)
+                    }
+                )
+                activeCustomStudio = st
+                st.show()
+            }
+            override fun onCustomThemeApplied(config: CustomThemeConfig) {
+                val cur = StreamSettings.load(this@MainActivity, profilePrefsName())
+                val updated = cur.copy(appTheme = "custom")
+                StreamSettings.save(this@MainActivity, profilePrefsName(), updated)
+                fluidBgView.setCustomThemeConfig(config)
+                fluidBgView.setThemeMode("custom")
+                refreshCustomThemeBackground("custom", config)
+                nativeShell.refreshCurrentTab()
             }
         })
         root.addView(
@@ -1886,6 +1957,15 @@ class MainActivity : AppCompatActivity() {
                 }
             } else {
                 Toast.makeText(this, "Gagal memuat gambar", Toast.LENGTH_SHORT).show()
+            }
+        } else if (requestCode == reqPickCustomThemeMedia) {
+            val saved = saveCustomThemeMediaUri(uri)
+            if (saved != null) {
+                val (path, isGif) = saved
+                activeCustomStudio?.onMediaPicked(path, isGif)
+                Toast.makeText(this, if (isGif) "GIF animasi dimuat — geser preview untuk crop!" else "Foto dimuat — geser preview untuk crop!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Gagal memuat foto/GIF", Toast.LENGTH_SHORT).show()
             }
         } else if (requestCode == reqPickAvatarNew) {
             val tempName = "tmp_" + UUID.randomUUID().toString().replace("-", "").take(8)
@@ -3333,6 +3413,43 @@ class MainActivity : AppCompatActivity() {
         try { webView.onPause() } catch (_: Exception) {}
     }
 
+    private fun refreshCustomThemeBackground(appTheme: String, cfg: CustomThemeConfig) {
+        if (!::customBgImageView.isInitialized || !::customBgDimView.isInitialized) return
+        if (appTheme == "custom" && cfg.bgType != "none" && cfg.bgPath.isNotBlank()) {
+            val dr = CustomThemeConfig.loadBackgroundDrawable(cfg, 1920, 1080)
+            if (dr != null) {
+                customBgImageView.setImageDrawable(dr)
+                customBgImageView.visibility = View.VISIBLE
+                customBgDimView.alpha = cfg.bgDimAlpha
+                customBgDimView.visibility = View.VISIBLE
+                customBgImageView.post { CustomThemeConfig.applyCropMatrix(customBgImageView, cfg) }
+                return
+            }
+        }
+        customBgImageView.setImageDrawable(null)
+        customBgImageView.visibility = View.GONE
+        customBgDimView.visibility = View.GONE
+    }
+
+    private fun saveCustomThemeMediaUri(uri: android.net.Uri): Pair<String, Boolean>? {
+        return try {
+            val mime = contentResolver.getType(uri).orEmpty().lowercase(java.util.Locale.ROOT)
+            val isGif = mime.contains("gif") || uri.toString().lowercase(java.util.Locale.ROOT).endsWith(".gif")
+            val dir = java.io.File(filesDir, "custom_theme").apply { if (!exists()) mkdirs() }
+            val ext = if (isGif) "gif" else "jpg"
+            val outFile = java.io.File(dir, "bg_custom.$ext")
+            contentResolver.openInputStream(uri)?.use { input ->
+                outFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return null
+            if (outFile.length() <= 0L) return null
+            Pair(outFile.absolutePath, isGif)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         hideSystemBars()
@@ -3395,7 +3512,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta31"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta32"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -3535,6 +3652,14 @@ class FluidAuroraView(context: Context) : View(context) {
     private var convergeAccent = Color.parseColor("#3B82F6")
     private var shadersWarmedUp = false
     private var themeMode: String = "aurora"
+    private var customCfg: CustomThemeConfig = CustomThemeConfig()
+    private val customRenderer = CustomThemeRenderer()
+    private var customAccentColor: Int = Color.parseColor("#3B82F6")
+
+    fun setCustomThemeConfig(cfg: CustomThemeConfig) {
+        customCfg = cfg
+        invalidate()
+    }
     private val themePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val mangaBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         val cm = android.graphics.ColorMatrix().apply { setSaturation(0f) }
@@ -3867,6 +3992,7 @@ class FluidAuroraView(context: Context) : View(context) {
             "manga" -> drawMangaTheme(canvas, w, h)
             "cute" -> drawCuteTheme(canvas, w, h)
             "sakura" -> drawSakuraTheme(canvas, w, h)
+            "custom" -> drawCustomTheme(canvas, w, h)
             else -> {
         // 1. Base vertical-diagonal gradient
         bgPaint.shader = LinearGradient(
@@ -4440,6 +4566,26 @@ class FluidAuroraView(context: Context) : View(context) {
             canvas.drawOval(-rx, -ry, rx, ry, themePaint)
             canvas.restore()
         }
+    }
+
+    private fun drawCustomTheme(canvas: Canvas, w: Float, h: Float) {
+        // Jika tidak ada foto/GIF custom yang dipilih, gambar base gradient gelap elegan
+        if (customCfg.bgType == "none" || customCfg.bgPath.isBlank()) {
+            bgPaint.shader = LinearGradient(
+                0f, 0f, w, h,
+                intArrayOf(
+                    Color.parseColor("#FF050A18"),
+                    Color.parseColor("#FF0D1B38"),
+                    Color.parseColor("#FF14122B")
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+            bgPaint.shader = null
+        }
+        customRenderer.drawParticles(canvas, w, h, customCfg.particlePreset, phase, customAccentColor)
+        customRenderer.drawEffect(canvas, w, h, customCfg.effectPreset, phase, customAccentColor)
     }
 
     private fun drawFluidRibbon(
