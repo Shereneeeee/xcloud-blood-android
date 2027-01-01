@@ -989,11 +989,7 @@ class NativeShellStage(
                                 artistTv.visibility = View.VISIBLE
                                 musicCard.setOnClickListener(null)
                             } else if (!hasPerm) {
-                                musicCard.visibility = View.VISIBLE
-                                titleTv.text = "Aktifkan Info Musik"
-                                artistTv.text = "Ketuk untuk izinkan akses notifikasi"
-                                artistTv.visibility = View.VISIBLE
-                                musicCard.setOnClickListener { MediaTrackMonitor.openPermissionSettings(context) }
+                                musicCard.visibility = View.GONE
                             } else {
                                 musicCard.visibility = View.GONE
                             }
