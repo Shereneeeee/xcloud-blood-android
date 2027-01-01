@@ -333,6 +333,7 @@ class XboxStreamClient(
                 val maxWaitMs = 30 * 60 * 1000L
                 val pollStart = System.currentTimeMillis()
                 var ready = false
+                var connectSent = false
                 var attempt = 0
                 while (!stopped.get()) {
                     attempt++
@@ -359,9 +360,28 @@ class XboxStreamClient(
 
                     AppLogger.d(tag, "Poll #$attempt state=$state elapsed=${elapsedMs / 1000}s")
                     when {
-                        state.equals("ReadyToConnect", true) || state.equals("Provisioned", true) -> {
+                        state.equals("Provisioned", true) -> {
                             ready = true
                             break
+                        }
+                        state.equals("ReadyToConnect", true) -> {
+                            if (!connectSent) {
+                                connectSent = true
+                                emitStage("PROVISIONING", "Mengirim /connect • menunggu Provisioned...")
+                                try {
+                                    val connectToken = authState.oauthToken.ifBlank { activeGsToken }
+                                    val connBody = JSONObject().apply {
+                                        put("userToken", connectToken)
+                                    }
+                                    val connRes = httpJson("POST", "$baseHost/$sessionPath/connect", connBody, retryOnTransient = true)
+                                    AppLogger.i(tag, "/connect OK: ${connRes.toString().take(160)}")
+                                } catch (e: Exception) {
+                                    AppLogger.w(tag, "/connect warn: ${e.message}")
+                                }
+                            } else {
+                                emitStage("PROVISIONING", "Menunggu server menjadi Provisioned... #$attempt")
+                            }
+                            Thread.sleep(1500L)
                         }
                         state.equals("Failed", true) || hasRealError -> {
                             val msg = errDetails?.optString("message").orEmpty()
