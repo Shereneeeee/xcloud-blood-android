@@ -21,6 +21,7 @@ data class XboxAuthState(
     val gsToken: String = "",
     val offeringId: String = "xgpuweb",
     val activeRegion: String = "",
+    val regionBaseUri: String = "",
     val regions: List<String> = emptyList(),
     val statusText: String = "Belum login"
 )
@@ -69,6 +70,7 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
             gsToken = gs,
             offeringId = p.getString("offering_id", "xgpuweb").orEmpty(),
             activeRegion = p.getString("active_region", "").orEmpty(),
+            regionBaseUri = p.getString("region_base_uri", "").orEmpty(),
             regions = regionList,
             statusText = p.getString("status_text", if (ok) "Terhubung ($gt)" else "Belum login").orEmpty()
         )
@@ -221,20 +223,29 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                             val settings = gssvRes.optJSONObject("offeringSettings")
                             val regionsArr = settings?.optJSONArray("regions") ?: JSONArray()
                             val regionNames = mutableListOf<String>()
+                            val regionUris = mutableMapOf<String, String>()
                             var defaultRegion = ""
+                            var defaultBaseUri = ""
                             for (i in 0 until regionsArr.length()) {
                                 val ro = regionsArr.optJSONObject(i) ?: continue
                                 val rn = ro.optString("name")
+                                val uri = ro.optString("baseUri").trimEnd('/')
                                 if (rn.isNotBlank()) {
                                     regionNames.add(rn)
+                                    if (uri.isNotBlank()) regionUris[rn] = uri
                                     if (ro.optBoolean("isDefault", false) && defaultRegion.isBlank()) {
                                         defaultRegion = rn
+                                        defaultBaseUri = uri
                                     }
                                 }
                             }
                             if (defaultRegion.isBlank() && regionNames.isNotEmpty()) {
                                 defaultRegion = regionNames.first()
                             }
+                            if (defaultBaseUri.isBlank()) {
+                                defaultBaseUri = regionUris[defaultRegion].orEmpty().ifBlank { regionUris.values.firstOrNull().orEmpty() }
+                            }
+                            AppLogger.i(tag, "GSSV $offering defaultRegion=$defaultRegion baseUri=$defaultBaseUri totalRegions=${regionNames.size}")
 
                             val regionsJson = JSONArray()
                             for (r in regionNames) regionsJson.put(r)
@@ -249,6 +260,7 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                                 .putString("uhs", uhs)
                                 .putString("offering_id", offering)
                                 .putString("active_region", defaultRegion)
+                                .putString("region_base_uri", defaultBaseUri)
                                 .putString("regions_json", regionsJson.toString())
                                 .putString("status_text", status)
                                 .putLong("updated_at", System.currentTimeMillis())
@@ -262,6 +274,7 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                                 gsToken = gsToken,
                                 offeringId = offering,
                                 activeRegion = defaultRegion,
+                                regionBaseUri = defaultBaseUri,
                                 regions = regionNames,
                                 statusText = status
                             )

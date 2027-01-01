@@ -67,7 +67,33 @@ class XboxStreamClient(
     private var messageChannel: DataChannel? = null
     private var chatChannel: DataChannel? = null
 
-    private var baseHost: String = "https://${authState.offeringId.ifBlank { "xgpuweb" }}.gssv-play-prod.xboxlive.com"
+    private var baseHost: String = resolveBaseHost(authState)
+
+    private fun resolveBaseHost(st: XboxAuthState): String {
+        val raw = st.regionBaseUri.trim().trimEnd('/')
+        if (raw.startsWith("https://") && raw.contains(".gssv-play-prod.xboxlive.com")) {
+            return raw
+        }
+        val regionKey = st.activeRegion.uppercase().replace(" ", "")
+        val sub = when {
+            regionKey.contains("INDIA") || regionKey.contains("SOUTHEAST") || regionKey.contains("SINGAPORE") || regionKey.contains("ASIA") -> "sin"
+            regionKey.contains("KOREA") -> "kor"
+            regionKey.contains("JAPAN") -> "jpn"
+            regionKey.contains("AUSTRALIA") -> "aue"
+            regionKey.contains("WESTUS2") -> "wus2"
+            regionKey.contains("WESTUS") -> "wus"
+            regionKey.contains("EASTUS2") -> "eus2"
+            regionKey.contains("EASTUS") -> "eus"
+            regionKey.contains("NORTHCENTRAL") -> "ncus"
+            regionKey.contains("SOUTHCENTRAL") -> "scus"
+            regionKey.contains("WESTERNEUROPE") -> "weu"
+            regionKey.contains("NORTHEUROPE") -> "neu"
+            regionKey.contains("UK") -> "uks"
+            regionKey.contains("BRAZIL") -> "brs"
+            else -> "jpn"
+        }
+        return "https://$sub.core.gssv-play-prod.xboxlive.com"
+    }
     private var sessionPath: String = ""
     private var keepAliveRunnable: Runnable? = null
 
@@ -78,7 +104,9 @@ class XboxStreamClient(
         stopped.set(false)
         initWebRtc()
 
-        emitStage("SESSION", "Memulai sesi cloud untuk $titleId...")
+        AppLogger.i(tag, "Using baseHost=$baseHost (region=${authState.activeRegion}, savedBaseUri=${authState.regionBaseUri})")
+        val hostLabel = baseHost.removePrefix("https://")
+        emitStage("SESSION", "Memulai sesi $titleId @ $hostLabel...")
         thread {
             try {
                 // 1. POST /v5/sessions/cloud/play
