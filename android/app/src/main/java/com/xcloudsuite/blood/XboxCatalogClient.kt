@@ -21,7 +21,8 @@ data class XCloudGameItem(
     val badge: String,
     val accentHex: String,
     val imageUrl: String = "",
-    val launchUrl: String
+    val launchUrl: String,
+    val isOwned: Boolean = false
 )
 
 class XboxCatalogClient(private val context: Context) {
@@ -35,13 +36,14 @@ class XboxCatalogClient(private val context: Context) {
     companion object {
         val CATEGORIES = listOf(
             "Semua",
-            "Populer",
             "Gratis",
-            "Aksi",
-            "Balapan",
-            "RPG",
-            "Santai",
-            "Baru"
+            "Milikmu",
+            "Populer",
+            "Aksi & Shooter",
+            "RPG & Petualangan",
+            "Balapan & Olahraga",
+            "Santai & Simulasi",
+            "Lainnya"
         )
 
         // SIGL publik resmi Xbox Game Pass / xCloud
@@ -191,7 +193,8 @@ class XboxCatalogClient(private val context: Context) {
                         badge = o.optString("badge", "CLOUD"),
                         accentHex = o.optString("accentHex", "#3B82F6"),
                         imageUrl = o.optString("imageUrl", ""),
-                        launchUrl = o.optString("launchUrl", "https://www.xbox.com/play")
+                        launchUrl = o.optString("launchUrl", "https://www.xbox.com/play"),
+                        isOwned = o.optBoolean("isOwned", false)
                     )
                 )
             }
@@ -311,16 +314,14 @@ class XboxCatalogClient(private val context: Context) {
                         val publisher = lp.optString("PublisherName", "Xbox").trim()
                         val rawCat = p.optJSONObject("Properties")?.optString("Category", "").orEmpty()
                         val isOwnedByog = gssvEntitledPids.contains(pid) || gssvEntitledPids.contains(pid.uppercase())
-                        val cat = if (isOwnedByog && !title.equals("Fortnite", true)) "Milikmu" else mapCategory(rawCat, title, idx)
+                        val cat = mapCategory(rawCat, title, idx)
                         val imgUrl = pickBestImageUrl(lp.optJSONArray("Images"))
                         val slug = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
                         val badge = when {
-                            gssvTid != null && cat == "Gratis" -> "FREE • CLOUD"
+                            cat == "Gratis" && isOwnedByog -> "FREE • MILIKMU"
+                            cat == "Gratis" -> "FREE • CLOUD"
                             isOwnedByog -> "MILIKMU • BYOG"
                             gssvTid != null -> "SIAP MAIN"
-                            cat == "Gratis" -> "FREE"
-                            cat == "Baru" -> "BARU"
-                            cat == "Populer" -> "POPULER"
                             else -> cat.uppercase()
                         }
                         result.add(
@@ -333,7 +334,8 @@ class XboxCatalogClient(private val context: Context) {
                                 badge = badge,
                                 accentHex = palette[idx % palette.size],
                                 imageUrl = imgUrl,
-                                launchUrl = "https://www.xbox.com/play/games/$slug/$pid"
+                                launchUrl = "https://www.xbox.com/play/games/$slug/$pid",
+                                isOwned = isOwnedByog
                             )
                         )
                         idx++
@@ -356,17 +358,44 @@ class XboxCatalogClient(private val context: Context) {
         }
     }
 
+    private val freeToPlayKeywords = listOf(
+        "fortnite", "warzone", "marvel rivals", "3on3 freestyle", "rocket league",
+        "fall guys", "overwatch 2", "apex legends", "destiny 2", "warframe",
+        "genshin impact", "pubg", "roblox", "efootball", "asphalt", "trackmania",
+        "valorant", "naraka", "paladins", "smite", "splitgate", "the finals",
+        "xdefiant", "multiversus", "brawlhalla", "kartrider", "rec room",
+        "world of tanks", "war thunder", "enlisted", "neverwinter", "path of exile",
+        "phantasy star", "dc universe", "star trek online", "halo infinite",
+        "free to play", "f2p", "free-to-play", "freestyle", "crossfire",
+        "fragpunk", "once human", "mecha break", "wuthering waves", "zenless"
+    )
+
     private fun mapCategory(rawCat: String, title: String, idx: Int): String {
-        val t = (rawCat + " " + title).lowercase()
+        val lt = title.lowercase()
+        val lc = rawCat.lowercase()
+        if (freeToPlayKeywords.any { lt.contains(it) }) return "Gratis"
         return when {
-            t.contains("fortnite") || t.contains("warzone") || t.contains("free") -> "Gratis"
-            t.contains("forza") || t.contains("racing") || t.contains("sports") || t.contains("fifa") || t.contains("f1") || t.contains("flight") -> "Balapan"
-            t.contains("rpg") || t.contains("role") || t.contains("elder") || t.contains("starfield") || t.contains("fallout") || t.contains("diablo") -> "RPG"
-            t.contains("shooter") || t.contains("action") || t.contains("halo") || t.contains("gears") || t.contains("call of duty") -> "Aksi"
-            t.contains("family") || t.contains("simulation") || t.contains("indie") || t.contains("stardew") || t.contains("minecraft") -> "Santai"
-            idx < 6 -> "Populer"
-            idx % 5 == 0 -> "Baru"
-            else -> "Populer"
+            lc.contains("racing") || lc.contains("flying") || lc.contains("sport") ||
+                lt.contains("forza") || lt.contains("fifa") || lt.contains("fc 24") || lt.contains("fc 25") ||
+                lt.contains("nba 2k") || lt.contains("madden") || lt.contains("f1 ") || lt.contains("mlb") ||
+                lt.contains("flight simulator") || lt.contains("dirt") || lt.contains("need for speed") -> "Balapan & Olahraga"
+            lc.contains("role") || lc.contains("rpg") || lc.contains("adventure") ||
+                lt.contains("starfield") || lt.contains("fallout") || lt.contains("elder scrolls") ||
+                lt.contains("diablo") || lt.contains("persona") || lt.contains("yakuza") ||
+                lt.contains("indiana jones") || lt.contains("witcher") || lt.contains("dragon age") ||
+                lt.contains("baldur") || lt.contains("mass effect") || lt.contains("tomb raider") -> "RPG & Petualangan"
+            lc.contains("shooter") || lc.contains("action") || lc.contains("fighting") ||
+                lt.contains("call of duty") || lt.contains("gears") || lt.contains("halo") ||
+                lt.contains("doom") || lt.contains("battlefield") || lt.contains("rainbow six") ||
+                lt.contains("assassin") || lt.contains("far cry") || lt.contains("titanfall") ||
+                lt.contains("mortal kombat") || lt.contains("street fighter") || lt.contains("tekken") -> "Aksi & Shooter"
+            lc.contains("family") || lc.contains("kids") || lc.contains("simulation") ||
+                lc.contains("puzzle") || lc.contains("platform") || lc.contains("card") ||
+                lt.contains("minecraft") || lt.contains("stardew") || lt.contains("sims ") ||
+                lt.contains("farming") || lt.contains("cities:") || lt.contains("tetris") ||
+                lt.contains("lego ") || lt.contains("unpacking") || lt.contains("human fall flat") -> "Santai & Simulasi"
+            idx < 16 -> "Populer"
+            else -> "Lainnya"
         }
     }
 
@@ -409,6 +438,7 @@ class XboxCatalogClient(private val context: Context) {
                 put("accentHex", g.accentHex)
                 put("imageUrl", g.imageUrl)
                 put("launchUrl", g.launchUrl)
+                put("isOwned", g.isOwned)
             })
         }
         context.getSharedPreferences(cachePrefs, Context.MODE_PRIVATE)
@@ -432,7 +462,8 @@ class XboxCatalogClient(private val context: Context) {
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Android) xCloudSuite/8.0")
             }
             val bmp = conn.inputStream.use { stream ->
-                val raw = BitmapFactory.decodeStream(stream) ?: return null
+                val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                val raw = BitmapFactory.decodeStream(stream, null, opts) ?: return null
                 val targetW = 360
                 val targetH = ((raw.height.toFloat() / raw.width.coerceAtLeast(1)) * targetW).toInt().coerceIn(180, 480)
                 val scaled = Bitmap.createScaledBitmap(raw, targetW, targetH, true)

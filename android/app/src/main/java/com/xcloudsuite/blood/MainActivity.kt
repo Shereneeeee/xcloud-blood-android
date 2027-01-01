@@ -98,6 +98,19 @@ class MainActivity : AppCompatActivity() {
     private var latestStreamStats: StreamStats = StreamStats()
     private var pendingAutoRetryGame: XCloudGameItem? = null
     private var autoTokenRefreshInFlight = false
+    private val autoRefreshTimeoutRunnable = Runnable {
+        if (autoTokenRefreshInFlight) {
+            autoTokenRefreshInFlight = false
+            inOAuthLoginMode = false
+            inOAuthTransferMode = false
+            val failedGame = pendingAutoRetryGame
+            pendingAutoRetryGame = null
+            AppLogger.w("XboxAuthManager", "Auto-refresh token timeout (12s) — meminta login ulang")
+            Toast.makeText(this, "Token tidak bisa diperbarui otomatis — silakan login via Link Code atau WebView", Toast.LENGTH_LONG).show()
+            exitNativeStream(returnToHome = true)
+            showLinkCodeLoginDialog()
+        }
+    }
     private var fallbackVeilRunnable: Runnable? = null
     private lateinit var homePillBtn: TextView
     private var inOAuthLoginMode = false
@@ -491,10 +504,27 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenLinkCodeLogin() {
                 showLinkCodeLoginDialog()
             }
+            override fun onManualRefreshToken() {
+                val ip = getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).getString(keyRegionIp, "").orEmpty()
+                Toast.makeText(this@MainActivity, "Memperbarui token...", Toast.LENGTH_SHORT).show()
+                thread {
+                    val ok = authManager.tryRefreshWithRefreshToken(ip)
+                    runOnUiThread {
+                        if (ok) {
+                            Toast.makeText(this@MainActivity, "Token berhasil diperbarui otomatis!", Toast.LENGTH_SHORT).show()
+                            nativeShell.refreshCurrentTab()
+                        } else {
+                            authManager.clearExpiredTransferToken()
+                            Toast.makeText(this@MainActivity, "Belum ada refresh_token aktif — login via Link Code agar auto-refresh selalu aktif", Toast.LENGTH_LONG).show()
+                            showLinkCodeLoginDialog()
+                        }
+                    }
+                }
+            }
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta25"
+            override fun getAppVersion(): String = "8.0.0-beta26"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
@@ -866,6 +896,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleOAuthTokenCaptured(accessToken: String) {
+        webView.removeCallbacks(autoRefreshTimeoutRunnable)
         Toast.makeText(this, "Token OAuth tertangkap! Menukar token GSSV...", Toast.LENGTH_SHORT).show()
         val ip = getSharedPreferences(profilePrefsName(), Context.MODE_PRIVATE).getString(keyRegionIp, "").orEmpty()
         thread {
@@ -1104,9 +1135,12 @@ class MainActivity : AppCompatActivity() {
                                         launchGameInStreamStage(retry)
                                     }
                                 } else {
+                                    authManager.clearExpiredTransferToken()
                                     webView.settings.userAgentString = resolveUserAgent("edge")
                                     inOAuthLoginMode = true
                                     inOAuthTransferMode = false
+                                    webView.removeCallbacks(autoRefreshTimeoutRunnable)
+                                    webView.postDelayed(autoRefreshTimeoutRunnable, 12000L)
                                     webView.loadUrl(XboxAuthManager.buildOAuthLoginUrl())
                                 }
                             }
@@ -3359,7 +3393,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta25"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta26"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {

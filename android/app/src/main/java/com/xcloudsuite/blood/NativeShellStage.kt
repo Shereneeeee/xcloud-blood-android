@@ -28,6 +28,7 @@ interface NativeShellCallbacks {
     fun onLaunchGame(game: XCloudGameItem)
     fun onOpenWebLogin()
     fun onOpenLinkCodeLogin()
+    fun onManualRefreshToken()
     fun onOpenCookieEditor()
     fun onOpenProfileGate()
     fun onOpenManageActiveProfile()
@@ -283,6 +284,9 @@ class NativeShellStage(
     // TAB 1: BERANDA (Hero Featured + xCloud Category Rails)
     // =========================================================================
     private var berandaSearchQuery: String = ""
+    private var berandaShowAllList: Boolean = false
+    private var berandaAllListLimit: Int = 30
+    private val imageExecutor = java.util.concurrent.Executors.newFixedThreadPool(4)
 
     private fun buildBerandaTab(): View {
         val col = LinearLayout(context).apply {
@@ -361,7 +365,7 @@ class NativeShellStage(
             railsCol.addView(hdr)
             val hs = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((idx, game) in items.take(28).withIndex()) {
+            for ((idx, game) in items.take(14).withIndex()) {
                 val card = buildGameCard(game, widthDp = 176, artHeightDp = 98)
                 row.addView(card, LinearLayout.LayoutParams(
                     dp(176),
@@ -396,35 +400,115 @@ class NativeShellStage(
                 return
             }
 
-            val ownedList = all.filter {
-                it.category.equals("Milikmu", true) ||
-                    it.badge.contains("MILIKMU", true) ||
-                    it.badge.contains("BYOG", true)
-            }
-            val freeList = all.filter { it.category.equals("Gratis", true) || it.badge.contains("FREE", true) }
-            val popList = all.filter { it.category.equals("Populer", true) || it.badge.contains("POPULER", true) }
-            val actionList = all.filter {
-                val c = it.category.lowercase(Locale.ROOT)
-                c.contains("aksi") || c.contains("action") || c.contains("shoot")
-            }
-            val rpgList = all.filter {
-                val c = it.category.lowercase(Locale.ROOT)
-                c.contains("rpg") || c.contains("petualang") || c.contains("adventure")
-            }
-            val sportList = all.filter {
-                val c = it.category.lowercase(Locale.ROOT)
-                c.contains("olahraga") || c.contains("sport") || c.contains("balap") || c.contains("racing")
-            }
-            val used = (ownedList + freeList + popList + actionList + rpgList + sportList).map { it.id }.toSet()
-            val otherList = all.filter { it.id !in used }
+            if (berandaShowAllList) {
+                val backBtn = TextView(context).apply {
+                    text = "← Kembali ke Beranda Kategori"
+                    setTextColor(Color.WHITE)
+                    textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(14), dp(9), dp(14), dp(9))
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#332563EB"))
+                        cornerRadius = dp(12).toFloat()
+                        setStroke(dp(1), Color.parseColor("#6660A5FA"))
+                    }
+                    setOnClickListener {
+                        berandaShowAllList = false
+                        berandaAllListLimit = 30
+                        rebuildRails(berandaSearchQuery)
+                        scroll.scrollTo(0, 0)
+                    }
+                }
+                railsCol.addView(backBtn, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4); bottomMargin = dp(10) })
 
-            addRail("Milikmu • Stream Your Own Game", ownedList)
+                val sorted = all.sortedBy { it.title.lowercase(Locale.ROOT) }
+                val hdr = TextView(context).apply {
+                    text = "Semua Game xCloud (A–Z) • Menampilkan ${minOf(berandaAllListLimit, sorted.size)} dari ${sorted.size}"
+                    setTextColor(Color.WHITE)
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(2), dp(2), dp(2), dp(8))
+                }
+                railsCol.addView(hdr)
+
+                for (game in sorted.take(berandaAllListLimit)) {
+                    val rowCard = buildGameListRow(game)
+                    railsCol.addView(rowCard, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(8) })
+                }
+
+                if (berandaAllListLimit < sorted.size) {
+                    val rem = sorted.size - berandaAllListLimit
+                    val step = minOf(30, rem)
+                    val moreBtn = TextView(context).apply {
+                        text = "Muat Lebih Banyak (+$step) • Sisa $rem game"
+                        setTextColor(Color.WHITE)
+                        textSize = 12f
+                        typeface = Typeface.DEFAULT_BOLD
+                        gravity = Gravity.CENTER
+                        setPadding(dp(16), dp(11), dp(16), dp(11))
+                        background = GradientDrawable().apply {
+                            setColor(Color.parseColor("#332563EB"))
+                            cornerRadius = dp(14).toFloat()
+                            setStroke(dp(1), Color.parseColor("#6660A5FA"))
+                        }
+                        setOnClickListener {
+                            berandaAllListLimit += 30
+                            rebuildRails(berandaSearchQuery)
+                        }
+                    }
+                    railsCol.addView(moreBtn, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(4); bottomMargin = dp(10) })
+                }
+                return
+            }
+
+            val freeList = all.filter { it.category.equals("Gratis", true) || it.badge.contains("FREE", true) }
+            val ownedList = all.filter { it.isOwned || it.badge.contains("MILIKMU", true) || it.badge.contains("BYOG", true) }
+            val actionList = all.filter { it.category.equals("Aksi & Shooter", true) }
+            val rpgList = all.filter { it.category.equals("RPG & Petualangan", true) }
+            val sportList = all.filter { it.category.equals("Balapan & Olahraga", true) }
+            val casualList = all.filter { it.category.equals("Santai & Simulasi", true) }
+            val popList = all.filter { it.category.equals("Populer", true) }
+
             addRail("Gratis • Free to Play", freeList)
-            addRail("Populer di Cloud", popList)
+            addRail("Milikmu • Stream Your Own Game", ownedList)
             addRail("Aksi & Shooter", actionList)
             addRail("RPG & Petualangan", rpgList)
-            addRail("Olahraga & Balapan", sportList)
-            addRail("Semua & Lainnya", otherList.ifEmpty { all })
+            addRail("Balapan & Olahraga", sportList)
+            addRail("Santai & Simulasi", casualList)
+            addRail("Populer di Cloud", popList)
+
+            val allBtn = TextView(context).apply {
+                text = "Lihat Semua Game (${all.size}) • List A–Z"
+                setTextColor(Color.WHITE)
+                textSize = 13.5f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(18), dp(14), dp(18), dp(14))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#442563EB"))
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.parseColor("#8860A5FA"))
+                }
+                setOnClickListener {
+                    berandaShowAllList = true
+                    berandaAllListLimit = 30
+                    rebuildRails(berandaSearchQuery)
+                    scroll.scrollTo(0, 0)
+                }
+            }
+            railsCol.addView(allBtn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14); bottomMargin = dp(8) })
         }
 
         rebuildRails(berandaSearchQuery)
@@ -494,13 +578,15 @@ class NativeShellStage(
         fun filterLibraryGames(): List<XCloudGameItem> {
             val q = normalizeSearchText(searchQuery)
             val all = if (games.isNotEmpty()) games else catalogClient.getCuratedFallbackCatalog()
-            return all.filter { g ->
+            val ownedOnly = all.filter { g ->
+                g.isOwned ||
+                    g.badge.contains("MILIKMU", true) ||
+                    g.badge.contains("BYOG", true) ||
+                    g.category.equals("Milikmu", true)
+            }
+            return ownedOnly.filter { g ->
                 val catOk = when {
-                    selectedCategory == "Semua" -> true
-                    selectedCategory.equals("Milikmu", true) ->
-                        g.category.equals("Milikmu", true) ||
-                            g.badge.contains("MILIKMU", true) ||
-                            g.badge.contains("BYOG", true)
+                    selectedCategory == "Semua" || selectedCategory.equals("Milikmu", true) -> true
                     else -> g.category.equals(selectedCategory, ignoreCase = true)
                 }
                 val qOk = q.isEmpty() ||
@@ -519,7 +605,7 @@ class NativeShellStage(
             currentFilteredCount = filtered.size
             if (filtered.isEmpty()) {
                 val empty = TextView(context).apply {
-                    text = "Tidak ada game yang cocok dengan filter."
+                    text = "Belum ada game yang dimiliki (Stream Your Own Game) ditemukan.\nLogin Xbox & Refresh Katalog, atau buka Beranda → Lihat Semua Game."
                     setTextColor(Color.parseColor("#FF9FB2CC"))
                     textSize = 13f
                     gravity = Gravity.CENTER
@@ -713,6 +799,60 @@ class NativeShellStage(
 
         val curSet = callbacks.getStreamSettings()
         val accentClr = accentColorInt()
+
+        // Group 1b: Server Streaming Override (Data Center)
+        col.addView(buildSectionCard("Server Streaming (Data Center xCloud)") {
+            val servers = listOf(
+                "" to "Auto (Default)",
+                "sia" to "South India (sia)",
+                "kor" to "Korea (kor)",
+                "jpn" to "Japan (jpn)",
+                "aue" to "Australia East (aue)",
+                "weu" to "West Europe (weu)",
+                "uks" to "UK South (uks)",
+                "eus" to "East US (eus)",
+                "eus2" to "East US 2 (eus2)",
+                "wus" to "West US (wus)",
+                "wus2" to "West US 2 (wus2)",
+                "scus" to "South Central US (scus)",
+                "brs" to "Brazil South (brs)"
+            )
+            val hsSrv = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+            val rowSrv = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((i, pair) in servers.withIndex()) {
+                val (code, label) = pair
+                val active = (curSet.serverHostOverride == code)
+                val pill = TextView(context).apply {
+                    text = label
+                    textSize = 11.5f
+                    setTextColor(if (active) Color.WHITE else Color.parseColor("#FFBDD0E8"))
+                    typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setPadding(dp(14), dp(7), dp(14), dp(7))
+                    background = GradientDrawable().apply {
+                        setColor(if (active) Color.argb(170, Color.red(accentClr), Color.green(accentClr), Color.blue(accentClr)) else Color.parseColor("#18FFFFFF"))
+                        cornerRadius = dp(12).toFloat()
+                        setStroke(dp(1), Color.parseColor(if (active) "#88FFFFFF" else "#26FFFFFF"))
+                    }
+                    setOnClickListener {
+                        callbacks.updateStreamSettings(curSet.copy(serverHostOverride = code))
+                        renderActiveTab(animate = false)
+                    }
+                }
+                rowSrv.addView(pill, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (i > 0) leftMargin = dp(8) })
+            }
+            hsSrv.addView(rowSrv)
+            addView(hsSrv)
+            addView(TextView(context).apply {
+                val activeLbl = servers.firstOrNull { it.first == curSet.serverHostOverride }?.second ?: curSet.serverHostOverride
+                text = "Server aktif: $activeLbl • Dipakai langsung saat memulai stream game."
+                setTextColor(Color.parseColor("#FF93A8C6"))
+                textSize = 10.5f
+                setPadding(0, dp(6), 0, 0)
+            })
+        })
 
         fun addChipRow(parent: LinearLayout, title: String, options: List<Pair<String, String>>, activeVal: String, onPick: (String) -> Unit) {
             val lbl = TextView(context).apply {
@@ -1006,6 +1146,24 @@ class NativeShellStage(
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { leftMargin = dp(8) })
 
+            val refreshTokBtn = TextView(context).apply {
+                text = "↻ Refresh Token"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#240EA5E9"))
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), Color.parseColor("#5538BDF8"))
+                }
+                setOnClickListener { callbacks.onManualRefreshToken() }
+            }
+            row.addView(refreshTokBtn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(8) })
+
             val cookieBtn = TextView(context).apply {
                 text = "Cookie Login"
                 setTextColor(Color.WHITE)
@@ -1239,6 +1397,109 @@ class NativeShellStage(
         return card
     }
 
+    private fun buildGameListRow(game: XCloudGameItem): LinearLayout {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#3B0A1222"))
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.parseColor("#26FFFFFF"))
+            }
+            setOnClickListener { callbacks.onLaunchGame(game) }
+        }
+        val accent = try { Color.parseColor(game.accentHex) } catch (_: Exception) { Color.parseColor("#3B82F6") }
+        val thumbBox = FrameLayout(context).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                    Color.parseColor("#FF0B1424")
+                )
+            ).apply { cornerRadius = dp(10).toFloat() }
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
+                }
+            }
+            clipToOutline = true
+        }
+        val iv = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        thumbBox.addView(iv, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        val initTv = TextView(context).apply {
+            text = game.title.take(2).uppercase(Locale.ROOT)
+            setTextColor(Color.argb(170, 255, 255, 255))
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        thumbBox.addView(initTv, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        if (game.imageUrl.isNotBlank()) {
+            val cached = catalogClient.getCachedBitmap(game.imageUrl)
+            if (cached != null) {
+                iv.setImageBitmap(cached)
+                initTv.visibility = View.GONE
+            } else {
+                iv.tag = game.imageUrl
+                imageExecutor.execute {
+                    val bmp = catalogClient.loadBitmapFromUrl(game.imageUrl)
+                    if (bmp != null) {
+                        iv.post {
+                            if (iv.tag == game.imageUrl) {
+                                iv.setImageBitmap(bmp)
+                                initTv.visibility = View.GONE
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        row.addView(thumbBox, LinearLayout.LayoutParams(dp(92), dp(52)).apply { rightMargin = dp(12) })
+
+        val meta = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        meta.addView(TextView(context).apply {
+            text = game.title
+            setTextColor(Color.WHITE)
+            textSize = 13.5f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        meta.addView(TextView(context).apply {
+            text = "${game.publisher} • ${game.category}"
+            setTextColor(Color.parseColor("#FF9FB4D2"))
+            textSize = 11f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(2), 0, 0)
+        })
+        row.addView(meta, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val badgeTv = TextView(context).apply {
+            text = game.badge
+            setTextColor(Color.WHITE)
+            textSize = 9.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#552563EB"))
+                cornerRadius = dp(8).toFloat()
+            }
+        }
+        row.addView(badgeTv, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { leftMargin = dp(8) })
+        return row
+    }
+
     private fun buildGameCard(game: XCloudGameItem, widthDp: Int, artHeightDp: Int): LinearLayout {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -1317,7 +1578,7 @@ class NativeShellStage(
                 initialTv.visibility = View.GONE
             } else {
                 iv.tag = game.imageUrl
-                thread {
+                imageExecutor.execute {
                     val bmp = catalogClient.loadBitmapFromUrl(game.imageUrl)
                     if (bmp != null) {
                         iv.post {

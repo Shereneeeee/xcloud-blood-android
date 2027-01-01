@@ -470,6 +470,12 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
     /**
      * Refresh otomatis via refresh_token (tanpa WebView) bila tersedia dari login Link Code!
      */
+    fun hasRefreshToken(): Boolean = prefs().getString("refresh_token", "").orEmpty().isNotBlank()
+
+    fun clearExpiredTransferToken() {
+        prefs().edit().remove("transfer_token").putLong("transfer_token_ts", 0L).commit()
+    }
+
     fun tryRefreshWithRefreshToken(forwardedIp: String = ""): Boolean {
         val rt = prefs().getString("refresh_token", "").orEmpty()
         if (rt.isBlank()) return false
@@ -494,7 +500,36 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
             val at = o.optString("access_token")
             val newRt = o.optString("refresh_token")
             if (at.isNotBlank()) {
+                val activeRt = if (newRt.isNotBlank()) newRt else rt
                 if (newRt.isNotBlank()) prefs().edit().putString("refresh_token", newRt).commit()
+                // Coba perbarui TRANSFER_TOKEN via refresh_token yang sama; jika gagal hapus token lama agar tidak MsaVeto
+                try {
+                    val xBody = "grant_type=refresh_token" +
+                        "&client_id=${URLEncoder.encode(CLIENT_ID, "UTF-8")}" +
+                        "&refresh_token=${URLEncoder.encode(activeRt, "UTF-8")}" +
+                        "&scope=${URLEncoder.encode(TRANSFER_SCOPE, "UTF-8")}"
+                    val xConn = (URL(url).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 10000
+                        readTimeout = 10000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                    }
+                    xConn.outputStream.use { it.write(xBody.toByteArray(Charsets.UTF_8)) }
+                    val xTxt = (if (xConn.responseCode in 200..299) xConn.inputStream else xConn.errorStream)
+                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    xConn.disconnect()
+                    val xo = JSONObject(xTxt)
+                    val xTok = xo.optString("access_token")
+                    if (xTok.isNotBlank()) {
+                        saveTransferToken(xTok)
+                        AppLogger.i(tag, "TRANSFER_TOKEN refreshed via refresh_token (${xTok.length} chars)")
+                    } else {
+                        prefs().edit().remove("transfer_token").putLong("transfer_token_ts", 0L).commit()
+                    }
+                } catch (_: Exception) {
+                    prefs().edit().remove("transfer_token").putLong("transfer_token_ts", 0L).commit()
+                }
                 val st = exchangeOAuthTokenForGssv(at, forwardedIp)
                 AppLogger.i(tag, "Pure HTTP refresh_token OK: signedIn=${st.signedIn}")
                 st.signedIn
