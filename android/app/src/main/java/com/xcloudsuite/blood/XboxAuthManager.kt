@@ -20,6 +20,7 @@ data class XboxAuthState(
     val uhs: String = "",
     val gsToken: String = "",
     val oauthToken: String = "",
+    val transferToken: String = "",
     val offeringId: String = "xgpuweb",
     val activeRegion: String = "",
     val regionBaseUri: String = "",
@@ -37,6 +38,7 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
         const val CLIENT_ID = "000000004c12ae6f"
         const val REDIRECT_URI = "https://login.live.com/oauth20_desktop.srf"
         const val SCOPE = "service::user.auth.xboxlive.com::MBI_SSL"
+        const val TRANSFER_SCOPE = "service::http://Passport.NET/purpose::PURPOSE_XBOX_CLOUD_CONSOLE_TRANSFER_TOKEN"
 
         fun buildOAuthLoginUrl(): String {
             return "https://login.live.com/oauth20_authorize.srf" +
@@ -44,6 +46,15 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                 "&response_type=token" +
                 "&approval_prompt=auto" +
                 "&scope=${URLEncoder.encode(SCOPE, "UTF-8")}" +
+                "&redirect_uri=${URLEncoder.encode(REDIRECT_URI, "UTF-8")}"
+        }
+
+        fun buildTransferTokenUrl(): String {
+            return "https://login.live.com/oauth20_authorize.srf" +
+                "?client_id=${URLEncoder.encode(CLIENT_ID, "UTF-8")}" +
+                "&response_type=token" +
+                "&prompt=none" +
+                "&scope=${URLEncoder.encode(TRANSFER_SCOPE, "UTF-8")}" +
                 "&redirect_uri=${URLEncoder.encode(REDIRECT_URI, "UTF-8")}"
         }
     }
@@ -73,6 +84,7 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
             uhs = p.getString("uhs", "").orEmpty(),
             gsToken = gs,
             oauthToken = p.getString("oauth_token", "").orEmpty(),
+            transferToken = p.getString("transfer_token", "").orEmpty(),
             offeringId = p.getString("offering_id", "xgpuweb").orEmpty(),
             activeRegion = p.getString("active_region", "").orEmpty(),
             regionBaseUri = p.getString("region_base_uri", "").orEmpty(),
@@ -81,6 +93,11 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
             regions = regionList,
             statusText = p.getString("status_text", if (ok) "Terhubung ($gt)" else "Belum login").orEmpty()
         )
+    }
+
+    fun saveTransferToken(token: String) {
+        prefs().edit().putString("transfer_token", token).commit()
+        AppLogger.i(tag, "Transfer token saved (len=${token.length})")
     }
 
     fun clearAuth() {
@@ -326,6 +343,7 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                     uhs = uhs,
                     gsToken = primaryGsToken,
                     oauthToken = accessToken,
+                    transferToken = prefs().getString("transfer_token", "").orEmpty(),
                     offeringId = primaryOffering,
                     activeRegion = primaryRegion,
                     regionBaseUri = primaryBaseUri,

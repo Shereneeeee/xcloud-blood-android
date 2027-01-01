@@ -369,7 +369,8 @@ class XboxStreamClient(
                                 connectSent = true
                                 emitStage("PROVISIONING", "Mengirim /connect • menunggu Provisioned...")
                                 try {
-                                    val connectToken = authState.oauthToken.ifBlank { activeGsToken }
+                                    val connectToken = authState.transferToken.ifBlank { authState.oauthToken.ifBlank { activeGsToken } }
+                                    AppLogger.i(tag, "/connect using ${if (authState.transferToken.isNotBlank()) "TRANSFER_TOKEN" else "FALLBACK_OAUTH"} (len=${connectToken.length})")
                                     val connBody = JSONObject().apply {
                                         put("userToken", connectToken)
                                     }
@@ -385,7 +386,7 @@ class XboxStreamClient(
                         }
                         state.equals("Failed", true) || hasRealError -> {
                             val msg = errDetails?.optString("message").orEmpty()
-                            fail("Server provisioning gagal (${errCode ?: state}): ${msg.ifBlank { stRes.toString().take(140) }}")
+                            fail("Server provisioning gagal (${errCode ?: state}): ${msg.take(260).ifBlank { stRes.toString().take(140) }}")
                             return@thread
                         }
                         state.equals("WaitingForResources", true) -> {
