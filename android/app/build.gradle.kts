@@ -11,8 +11,8 @@ android {
         applicationId = "com.xcloudsuite.blood"
         minSdk = 26
         targetSdk = 34
-        versionCode = 95
-        versionName = "8.0.0-beta11"
+        versionCode = 96
+        versionName = "8.0.0-beta12"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -26,6 +26,10 @@ android {
 
     signingConfigs {
         getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
             enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true

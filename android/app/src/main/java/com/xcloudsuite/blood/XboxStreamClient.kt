@@ -517,6 +517,8 @@ class XboxStreamClient(
         }
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
 
@@ -537,8 +539,14 @@ class XboxStreamClient(
                         }
                         startKeepAlive()
                     }
-                    PeerConnection.IceConnectionState.FAILED -> fail("Koneksi ICE gagal (NAT / firewall / butuh TURN)")
-                    PeerConnection.IceConnectionState.DISCONNECTED -> emitStage("ICE", "Koneksi ICE terputus sementara...")
+                    PeerConnection.IceConnectionState.FAILED -> {
+                        logServerStateAsync("ICE_FAILED")
+                        fail("Koneksi ICE gagal (NAT / firewall / butuh TURN)")
+                    }
+                    PeerConnection.IceConnectionState.DISCONNECTED -> {
+                        logServerStateAsync("ICE_DISCONNECTED")
+                        emitStage("ICE", "Koneksi ICE terputus sementara...")
+                    }
                     else -> {}
                 }
             }
@@ -627,6 +635,12 @@ class XboxStreamClient(
                         handleMessageChannelText(buffer)
                     } else if (name == "input" && buffer.binary) {
                         handleInputChannelBinary(buffer)
+                    } else if (!buffer.binary) {
+                        val b = ByteArray(buffer.data.remaining())
+                        buffer.data.get(b)
+                        AppLogger.d(tag, "$name<- ${String(b, Charsets.UTF_8).take(240)}")
+                    } else {
+                        AppLogger.d(tag, "$name<- [binary ${buffer.data.remaining()} bytes]")
                     }
                 }
             }
@@ -738,6 +752,12 @@ class XboxStreamClient(
         sendText(messageChannel, JSONObject().apply {
             put("type", "Message")
             put("id", UUID.randomUUID().toString())
+            put("target", "/streaming/properties/clientappinstallidchanged")
+            put("content", JSONObject().apply { put("clientAppInstallId", UUID.randomUUID().toString()) }.toString())
+        }.toString())
+        sendText(messageChannel, JSONObject().apply {
+            put("type", "Message")
+            put("id", UUID.randomUUID().toString())
             put("target", "/streaming/properties/orientationchanged")
             put("content", JSONObject().apply { put("orientation", 0) }.toString())
         }.toString())
@@ -827,6 +847,19 @@ class XboxStreamClient(
         }
     }
 
+    private val disconnectStateLogged = AtomicBoolean(false)
+    private fun logServerStateAsync(reason: String) {
+        if (sessionPath.isBlank() || !disconnectStateLogged.compareAndSet(false, true)) return
+        thread {
+            try {
+                val st = httpJson("GET", "$baseHost/$sessionPath/state", null, retryOnTransient = false)
+                AppLogger.w(tag, "Server /state on $reason: ${st.toString().take(500)}")
+            } catch (e: Exception) {
+                AppLogger.w(tag, "Server /state check failed on $reason: ${e.message}")
+            }
+        }
+    }
+
     fun requestKeyframe() {
         sendText(controlChannel, JSONObject().apply {
             put("message", "videoKeyframeRequested")
@@ -867,7 +900,10 @@ class XboxStreamClient(
                         put("message", JSONObject().apply { put("minVersion", 1); put("maxVersion", 1) })
                     })
                 }
-                httpJson("POST", "$baseHost/$sessionPath/sdp", payload, retryOnTransient = true)
+                val sdpPostResp = httpJson("POST", "$baseHost/$sessionPath/sdp", payload, retryOnTransient = true)
+                if (sdpPostResp.length() > 0) {
+                    AppLogger.d(tag, "POST /sdp resp: ${sdpPostResp.toString().take(240)}")
+                }
                 sdpPosted.set(true)
                 synchronized(pendingLocalCandidates) { scheduleIceFlushIfReady() }
 
