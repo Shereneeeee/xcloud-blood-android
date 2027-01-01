@@ -57,6 +57,8 @@ class NativeShellStage(
 
     private val contentHost = FrameLayout(context)
     private val navPillMap = mutableMapOf<String, TextView>()
+    private val miniAvatarHost = FrameLayout(context)
+    private var miniAvatarNameTv: TextView? = null
     private var activeTab = "beranda"
     private var selectedCategory = "Semua"
     private var searchQuery = ""
@@ -175,7 +177,6 @@ class NativeShellStage(
         topBar.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
 
         // Mini Avatar Switcher on Top Right
-        val (pname, pcolor, ppath) = callbacks.getProfileMeta()
         val miniAvatarWrap = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -187,16 +188,16 @@ class NativeShellStage(
             }
             setOnClickListener { callbacks.onOpenProfileGate() }
         }
-        val av = callbacks.buildAvatarView(pname, pcolor, ppath, 24, false)
-        miniAvatarWrap.addView(av, LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(6) })
+        miniAvatarWrap.addView(miniAvatarHost, LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(6) })
         val avName = TextView(context).apply {
-            text = pname
             setTextColor(Color.parseColor("#FFE2E8F0"))
             textSize = 11f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
+        miniAvatarNameTv = avName
         miniAvatarWrap.addView(avName, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        updateMiniProfilePill()
         topBar.addView(miniAvatarWrap)
 
         shell.addView(topBar, LinearLayout.LayoutParams(
@@ -218,7 +219,16 @@ class NativeShellStage(
         updateNavStyles()
     }
 
+    private fun updateMiniProfilePill() {
+        val (pname, pcolor, ppath) = callbacks.getProfileMeta()
+        miniAvatarHost.removeAllViews()
+        val av = callbacks.buildAvatarView(pname, pcolor, ppath, 24, false)
+        miniAvatarHost.addView(av, FrameLayout.LayoutParams(dp(24), dp(24)))
+        miniAvatarNameTv?.text = pname
+    }
+
     private fun updateNavStyles() {
+        updateMiniProfilePill()
         val accent = accentColorInt()
         for ((id, pill) in navPillMap) {
             val active = (id == activeTab)

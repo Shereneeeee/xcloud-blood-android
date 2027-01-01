@@ -215,8 +215,12 @@ class XboxCatalogClient(private val context: Context) {
                 if (ids.size >= 36) break
             }
             if (ids.isEmpty()) return fallback
-
-            val joined = ids.joinToString(",")
+            // Pastikan ID game kurasi (termasuk Fortnite) ikut diambil gambar sampul resminya
+            for (fb in fallback) {
+                if (ids.none { it.equals(fb.id, true) }) ids.add(0, fb.id)
+            }
+            val uniqueIds = ids.distinct().take(48)
+            val joined = uniqueIds.joinToString(",")
             val metaUrl = "https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=$joined&market=$MARKET&languages=$LANG&MS-CV=DGU1mcuYo0WMMp+F.1"
             val metaText = getText(metaUrl)
             val metaObj = JSONObject(metaText)
@@ -225,14 +229,9 @@ class XboxCatalogClient(private val context: Context) {
             val palette = listOf("#3B82F6", "#22C55E", "#EC4899", "#F59E0B", "#8B5CF6", "#06B6D4", "#EF4444")
             val result = mutableListOf<XCloudGameItem>()
 
-            // Pastikan Fortnite & F2P selalu ada di atas
-            val fortnite = fallback.first()
-            result.add(fortnite)
-
             for (i in 0 until products.length()) {
                 val p = products.optJSONObject(i) ?: continue
                 val pid = p.optString("ProductId")
-                if (pid.equals(fortnite.id, ignoreCase = true)) continue
                 val lp = p.optJSONArray("LocalizedProperties")?.optJSONObject(0) ?: continue
                 val title = lp.optString("ProductTitle").trim()
                 if (title.isBlank()) continue
@@ -291,20 +290,28 @@ class XboxCatalogClient(private val context: Context) {
 
     private fun pickBestImageUrl(images: JSONArray?): String {
         if (images == null) return ""
+        val preferred = listOf("BrandedKeyArt", "TitledHeroArt", "SuperHeroArt", "BoxArt", "Poster", "FeaturePromotionalSquareArt", "Hero")
+        var chosen = ""
         var fallbackUrl = ""
         for (i in 0 until images.length()) {
             val img = images.optJSONObject(i) ?: continue
             val purpose = img.optString("ImagePurpose")
             var uri = img.optString("Uri")
             if (uri.startsWith("//")) uri = "https:$uri"
-            if (purpose.equals("BrandedKeyArt", true) || purpose.equals("TitledHeroArt", true) || purpose.equals("Poster", true)) {
-                return uri
-            }
-            if (fallbackUrl.isBlank() && uri.startsWith("http")) {
+            if (!uri.startsWith("http")) continue
+            if (preferred.any { purpose.equals(it, true) }) {
+                chosen = uri
+                if (purpose.equals("BrandedKeyArt", true) || purpose.equals("TitledHeroArt", true)) break
+            } else if (fallbackUrl.isBlank()) {
                 fallbackUrl = uri
             }
         }
-        return fallbackUrl
+        val finalUrl = chosen.ifBlank { fallbackUrl }
+        return if (finalUrl.isNotBlank() && finalUrl.contains("store-images.s-microsoft.com") && !finalUrl.contains("?")) {
+            "$finalUrl?w=420&q=80"
+        } else {
+            finalUrl
+        }
     }
 
     private fun saveCatalogCache(list: List<XCloudGameItem>) {
@@ -338,6 +345,7 @@ class XboxCatalogClient(private val context: Context) {
                 connectTimeout = 6000
                 readTimeout = 8000
                 instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Android) xCloudSuite/8.0")
             }
             val bmp = conn.inputStream.use { stream ->
                 val raw = BitmapFactory.decodeStream(stream) ?: return null

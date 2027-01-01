@@ -168,77 +168,111 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                 return saveError("Gagal mengambil XSTS Token GSSV")
             }
 
-            // Step 4: Try Game Pass Ultimate offering first, then F2P offering (Fortnite etc.)
+            // Step 4: Try Game Pass Ultimate & F2P offerings with user's region IP + auto fallback supported region IPs (JP / US / KR)
             val offerings = listOf("xgpuweb", "xgpuwebf2p")
+            val ipCandidates = buildList {
+                if (forwardedIp.isNotBlank()) add(forwardedIp)
+                add("103.5.140.1")     // Japan (supported xCloud region, low ping from ID)
+                add("211.233.1.1")     // South Korea
+                add("104.244.42.1")    // United States
+                add("")                // Raw direct fallback
+            }.distinct()
+
+            val displayName = gamertag.ifBlank { "Akun Xbox" }
             var lastErr = "Tidak ada offering GSSV tersedia"
+
             for (offering in offerings) {
-                try {
-                    val gssvUrl = "https://$offering.gssv-play-prod.xboxlive.com/v2/login/user"
-                    val headers = mutableMapOf("Content-Type" to "application/json")
-                    if (forwardedIp.isNotBlank()) {
-                        headers["X-Forwarded-For"] = forwardedIp
-                    }
-                    val gssvBody = JSONObject().apply {
-                        put("offeringId", offering)
-                        put("token", gssvXstsToken)
-                    }
-                    val gssvRes = postJson(gssvUrl, gssvBody, headers)
-                    val gsToken = gssvRes.optString("gsToken")
-                    if (gsToken.isNotBlank()) {
-                        val settings = gssvRes.optJSONObject("offeringSettings")
-                        val regionsArr = settings?.optJSONArray("regions") ?: JSONArray()
-                        val regionNames = mutableListOf<String>()
-                        var defaultRegion = ""
-                        for (i in 0 until regionsArr.length()) {
-                            val ro = regionsArr.optJSONObject(i) ?: continue
-                            val rn = ro.optString("name")
-                            if (rn.isNotBlank()) {
-                                regionNames.add(rn)
-                                if (ro.optBoolean("isDefault", false) && defaultRegion.isBlank()) {
-                                    defaultRegion = rn
+                for (ipTry in ipCandidates) {
+                    try {
+                        val gssvUrl = "https://$offering.gssv-play-prod.xboxlive.com/v2/login/user"
+                        val headers = mutableMapOf(
+                            "Content-Type" to "application/json",
+                            "x-gs-client-version" to "0.0.1"
+                        )
+                        if (ipTry.isNotBlank()) {
+                            headers["X-Forwarded-For"] = ipTry
+                        }
+                        val gssvBody = JSONObject().apply {
+                            put("offeringId", offering)
+                            put("token", gssvXstsToken)
+                        }
+                        val gssvRes = postJson(gssvUrl, gssvBody, headers)
+                        val gsToken = gssvRes.optString("gsToken")
+                        if (gsToken.isNotBlank()) {
+                            val settings = gssvRes.optJSONObject("offeringSettings")
+                            val regionsArr = settings?.optJSONArray("regions") ?: JSONArray()
+                            val regionNames = mutableListOf<String>()
+                            var defaultRegion = ""
+                            for (i in 0 until regionsArr.length()) {
+                                val ro = regionsArr.optJSONObject(i) ?: continue
+                                val rn = ro.optString("name")
+                                if (rn.isNotBlank()) {
+                                    regionNames.add(rn)
+                                    if (ro.optBoolean("isDefault", false) && defaultRegion.isBlank()) {
+                                        defaultRegion = rn
+                                    }
                                 }
                             }
+                            if (defaultRegion.isBlank() && regionNames.isNotEmpty()) {
+                                defaultRegion = regionNames.first()
+                            }
+
+                            val regionsJson = JSONArray()
+                            for (r in regionNames) regionsJson.put(r)
+                            val regionTag = if (ipTry.isNotBlank() && forwardedIp.isBlank()) " • Bypass JP/KR/US" else ""
+                            val status = "Terhubung • $displayName ($offering)$regionTag"
+
+                            prefs().edit()
+                                .putString("oauth_token", accessToken)
+                                .putString("gs_token", gsToken)
+                                .putString("gamertag", displayName)
+                                .putString("xuid", xuid)
+                                .putString("uhs", uhs)
+                                .putString("offering_id", offering)
+                                .putString("active_region", defaultRegion)
+                                .putString("regions_json", regionsJson.toString())
+                                .putString("status_text", status)
+                                .putLong("updated_at", System.currentTimeMillis())
+                                .commit()
+
+                            return XboxAuthState(
+                                signedIn = true,
+                                gamertag = displayName,
+                                xuid = xuid,
+                                uhs = uhs,
+                                gsToken = gsToken,
+                                offeringId = offering,
+                                activeRegion = defaultRegion,
+                                regions = regionNames,
+                                statusText = status
+                            )
                         }
-                        if (defaultRegion.isBlank() && regionNames.isNotEmpty()) {
-                            defaultRegion = regionNames.first()
-                        }
-
-                        val regionsJson = JSONArray()
-                        for (r in regionNames) regionsJson.put(r)
-                        val displayName = gamertag.ifBlank { "Akun Xbox" }
-                        val status = "Terhubung • $displayName ($offering)"
-
-                        prefs().edit()
-                            .putString("oauth_token", accessToken)
-                            .putString("gs_token", gsToken)
-                            .putString("gamertag", displayName)
-                            .putString("xuid", xuid)
-                            .putString("uhs", uhs)
-                            .putString("offering_id", offering)
-                            .putString("active_region", defaultRegion)
-                            .putString("regions_json", regionsJson.toString())
-                            .putString("status_text", status)
-                            .putLong("updated_at", System.currentTimeMillis())
-                            .commit()
-
-                        return XboxAuthState(
-                            signedIn = true,
-                            gamertag = displayName,
-                            xuid = xuid,
-                            uhs = uhs,
-                            gsToken = gsToken,
-                            offeringId = offering,
-                            activeRegion = defaultRegion,
-                            regions = regionNames,
-                            statusText = status
-                        )
+                    } catch (e: Exception) {
+                        val m = e.message ?: "error"
+                        lastErr = "$offering: $m"
+                        Log.w(tag, "GSSV $offering (ip=$ipTry) failed: $m")
                     }
-                } catch (e: Exception) {
-                    lastErr = "${offering}: ${e.message ?: "error"}"
-                    Log.w(tag, "GSSV offering $offering failed: ${e.message}")
                 }
             }
-            saveError("Login XBL berhasil, tapi GSSV gagal ($lastErr)")
+
+            // Simpan identitas XBL walaupun GSSV menawarkan 403 (mis. akun non-GPU di region terbatas)
+            val fallbackStatus = "Login Xbox berhasil ($displayName), tapi akses GSSV ditolak (403). Coba pilih Region Bypass (Japan/US) di tab Settings."
+            prefs().edit()
+                .putString("oauth_token", accessToken)
+                .putString("gamertag", displayName)
+                .putString("xuid", xuid)
+                .putString("uhs", uhs)
+                .putString("status_text", fallbackStatus)
+                .putLong("updated_at", System.currentTimeMillis())
+                .commit()
+
+            XboxAuthState(
+                signedIn = false,
+                gamertag = displayName,
+                xuid = xuid,
+                uhs = uhs,
+                statusText = fallbackStatus
+            )
         } catch (e: Exception) {
             saveError("Auth error: ${e.message ?: "gagal koneksi"}")
         }
