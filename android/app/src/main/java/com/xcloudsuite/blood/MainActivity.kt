@@ -711,17 +711,46 @@ class MainActivity : AppCompatActivity() {
         }, 4450L)
     }
 
-    private fun switchToProfileAndRestart(profileId: String) {
+    private fun switchToProfileAndRestart(profileId: String, accentHex: String? = null) {
         val gp = getSharedPreferences(globalPrefsName, Context.MODE_PRIVATE)
         gp.edit().putString(keyActiveProfile, profileId).commit()
-        val restartIntent = packageManager.getLaunchIntentForPackage(packageName)
-        if (restartIntent != null) {
-            restartIntent.putExtra(extraSkipProfileGate, true)
-            restartIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            startActivity(restartIntent)
+
+        val targetColor = try {
+            if (!accentHex.isNullOrBlank()) Color.parseColor(accentHex) else Color.parseColor("#3B82F6")
+        } catch (_: Exception) {
+            Color.parseColor("#3B82F6")
         }
-        finishAffinity()
-        exitProcess(0)
+
+        // Morph fluid background terlebih dahulu & fade-out kartu agar perpindahan terasa mulus tanpa black flash
+        try {
+            fluidBgView.alpha = 1f
+            fluidBgView.visibility = View.VISIBLE
+            fluidBgView.setStage(FluidAuroraView.STAGE_LOADING, targetColor)
+            fluidBgView.start()
+        } catch (_: Exception) {}
+
+        profileGateOverlay.animate()
+            .alpha(0f)
+            .setDuration(220L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        profileGateOverlay.postDelayed({
+            val restartIntent = packageManager.getLaunchIntentForPackage(packageName)
+            if (restartIntent != null) {
+                restartIntent.putExtra(extraSkipProfileGate, true)
+                restartIntent.addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION
+                )
+                startActivity(restartIntent)
+            }
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+            finishAffinity()
+            exitProcess(0)
+        }, 230L)
     }
 
     private fun loadScaledBitmapFromFile(path: String?): Bitmap? {
@@ -911,6 +940,7 @@ class MainActivity : AppCompatActivity() {
 
         profileGateOverlay.removeAllViews()
         profileGateOverlay.background = null
+        profileGateOverlay.alpha = 1f
         profileGateOverlay.visibility = View.VISIBLE
 
         val arr = getProfilesArray()
@@ -1096,6 +1126,30 @@ class MainActivity : AppCompatActivity() {
                         FrameLayout.LayoutParams.MATCH_PARENT
                     )
                 )
+                if (profileCount > 1) {
+                    val delBadge = TextView(this).apply {
+                        text = "×"
+                        setTextColor(Color.WHITE)
+                        textSize = 14f
+                        typeface = Typeface.DEFAULT_BOLD
+                        gravity = Gravity.CENTER
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(Color.parseColor("#E6EF4444"))
+                            setStroke(dp(1), Color.parseColor("#99FFFFFF"))
+                        }
+                        setOnClickListener {
+                            confirmAndDeleteProfile(pid, pname, avatarPath, isCurrent, allowClose, card)
+                        }
+                    }
+                    avatarBox.addView(
+                        delBadge,
+                        FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP or Gravity.END).apply {
+                            topMargin = dp(4)
+                            rightMargin = dp(4)
+                        }
+                    )
+                }
             }
             card.addView(avatarBox, LinearLayout.LayoutParams(dp(tileSize), dp(tileSize)))
 
@@ -1139,7 +1193,7 @@ class MainActivity : AppCompatActivity() {
                         enterXboxNow()
                     } else {
                         Toast.makeText(this, "Membuka profil '$pname'...", Toast.LENGTH_SHORT).show()
-                        switchToProfileAndRestart(pid)
+                        switchToProfileAndRestart(pid, pcolor)
                     }
                 }
             }
@@ -1399,95 +1453,419 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showEditProfileDialog(pid: String, currentName: String, avatarPath: String, isCurrent: Boolean, allowClose: Boolean) {
-        val wrap = LinearLayout(this).apply {
+    private fun resetProfileSessionData(pid: String) {
+        try {
+            val safeSuffix = pid.replace(Regex("[^a-zA-Z0-9_]"), "_")
+            getSharedPreferences("xcloud_prefs_$pid", Context.MODE_PRIVATE).edit().clear().commit()
+            val webDir = File(dataDir, "app_webview_$safeSuffix")
+            if (webDir.exists()) webDir.deleteRecursively()
+        } catch (_: Exception) {}
+    }
+
+    private fun confirmAndDeleteProfile(
+        pid: String,
+        pname: String,
+        avatarPath: String,
+        isCurrent: Boolean,
+        allowClose: Boolean,
+        cardViewToAnimate: View? = null
+    ) {
+        val curArr = getProfilesArray()
+        if (curArr.length() <= 1) {
+            Toast.makeText(this, "Minimal harus ada 1 profil tersisa", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val msg = if (isCurrent) {
+            "Profil aktif '$pname' beserta data sesi cookie & cache-nya akan dihapus. Aplikasi akan berpindah otomatis ke profil lain."
+        } else {
+            "Profil '$pname' beserta data sesi cookie & cache-nya akan dihapus permanen."
+        }
+
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Hapus Profil?")
+            .setMessage(msg)
+            .setNegativeButton("Batal", null)
+            .setPositiveButton("Hapus") { _, _ ->
+                // Fluid crimson-slate pulse di background saat menghapus
+                try {
+                    fluidBgView.alpha = 1f
+                    fluidBgView.visibility = View.VISIBLE
+                    fluidBgView.setStage(FluidAuroraView.STAGE_DELETE, Color.parseColor("#EF4444"))
+                    fluidBgView.start()
+                } catch (_: Exception) {}
+
+                val performRemoval = {
+                    val freshArr = getProfilesArray()
+                    val nextArr = JSONArray()
+                    for (i in 0 until freshArr.length()) {
+                        val o = freshArr.optJSONObject(i) ?: continue
+                        if (o.optString("id") != pid) nextArr.put(o)
+                    }
+                    saveProfilesArray(nextArr)
+                    if (avatarPath.isNotBlank()) {
+                        try { File(avatarPath).delete() } catch (_: Exception) {}
+                    }
+                    resetProfileSessionData(pid)
+
+                    Toast.makeText(this, "Profil '$pname' dihapus", Toast.LENGTH_SHORT).show()
+
+                    if (isCurrent && nextArr.length() > 0) {
+                        val fallback = nextArr.getJSONObject(0)
+                        val fbId = fallback.optString("id", "default_p1")
+                        val fbColor = fallback.optString("color", "#3B82F6")
+                        val gp = getSharedPreferences(globalPrefsName, Context.MODE_PRIVATE)
+                        gp.edit().putString(keyActiveProfile, fbId).commit()
+                        if (hasLoadedXbox) {
+                            switchToProfileAndRestart(fbId, fbColor)
+                        } else {
+                            loadActiveProfileMeta()
+                            showNetflixProfileGate(allowClose = allowClose)
+                        }
+                    } else {
+                        showNetflixProfileGate(allowClose = allowClose)
+                    }
+                }
+
+                if (cardViewToAnimate != null) {
+                    cardViewToAnimate.animate()
+                        .alpha(0f)
+                        .scaleX(0.62f)
+                        .scaleY(0.62f)
+                        .translationY(dp(26).toFloat())
+                        .setDuration(360L)
+                        .setInterpolator(AccelerateDecelerateInterpolator())
+                        .withEndAction {
+                            profileGateOverlay.postDelayed({ performRemoval() }, 80L)
+                        }
+                        .start()
+                } else {
+                    profileGateOverlay.postDelayed({ performRemoval() }, 240L)
+                }
+            }
+            .show()
+    }
+
+    private fun showEditProfileDialog(
+        pid: String,
+        currentName: String,
+        avatarPath: String,
+        isCurrent: Boolean,
+        allowClose: Boolean
+    ) {
+        val arr0 = getProfilesArray()
+        var currentColor = "#3B82F6"
+        var buildToken = "94.0.4606.31"
+        for (i in 0 until arr0.length()) {
+            val o = arr0.optJSONObject(i) ?: continue
+            if (o.optString("id") == pid) {
+                currentColor = o.optString("color", avatarColors[i % avatarColors.size])
+                buildToken = o.optString("build", buildToken)
+                break
+            }
+        }
+        var selectedColor = currentColor
+        val parsedInit = try { Color.parseColor(selectedColor) } catch (_: Exception) { Color.parseColor("#3B82F6") }
+        fluidBgView.setStage(FluidAuroraView.STAGE_PICKER, parsedInit)
+
+        // Backdrop modal gelap transparan di atas fluid background (lebih elegan dari AlertDialog default)
+        val modalRoot = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#99040812"))
+            isClickable = true
+            isFocusable = true
+            alpha = 0f
+        }
+
+        val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(8))
-            setBackgroundColor(Color.parseColor("#FF111318"))
+            setPadding(dp(22), dp(18), dp(22), dp(18))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#EE0E182B"))
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
+            }
+            scaleX = 0.94f
+            scaleY = 0.94f
+            alpha = 0f
+        }
+
+        val closeModal: () -> Unit = {
+            panel.animate().alpha(0f).scaleX(0.95f).scaleY(0.95f).setDuration(160L).start()
+            modalRoot.animate().alpha(0f).setDuration(180L).withEndAction {
+                profileGateOverlay.removeView(modalRoot)
+            }.start()
+        }
+
+        modalRoot.setOnClickListener { closeModal() }
+        panel.setOnClickListener { /* tahan klik di dalam panel */ }
+
+        // Header
+        val headRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(this).apply {
+            text = "Kelola Profil"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        headRow.addView(titleTv)
+        headRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val closeBtn = TextView(this).apply {
+            text = "×"
+            setTextColor(Color.parseColor("#FFC5D4E8"))
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnClickListener { closeModal() }
+        }
+        headRow.addView(closeBtn)
+        panel.addView(headRow)
+
+        val metaTv = TextView(this).apply {
+            text = (if (isCurrent) "Profil Aktif • " else "") + "Client Build $buildToken"
+            setTextColor(Color.parseColor("#FF93A8C6"))
+            textSize = 11f
+            setPadding(0, dp(2), 0, dp(12))
+        }
+        panel.addView(metaTv)
+
+        // Baris atas: preview avatar + input nama + aksi PFP
+        val bodyRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val avatarContainer = FrameLayout(this)
+        val previewBox = buildProfileAvatarView(currentName, selectedColor, avatarPath, 76, isCurrent)
+        avatarContainer.addView(previewBox, FrameLayout.LayoutParams(dp(76), dp(76)))
+        bodyRow.addView(avatarContainer, LinearLayout.LayoutParams(dp(76), dp(76)).apply { rightMargin = dp(16) })
+
+        val rightCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
 
         val nameInput = EditText(this).apply {
             setText(currentName)
             hint = "Nama profil"
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#FF6B7280"))
+            setHintTextColor(Color.parseColor("#FF6E8099"))
+            textSize = 14f
             setSingleLine(true)
             maxLines = 1
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1AFFFFFF"))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
         }
-        wrap.addView(nameInput)
+        rightCol.addView(nameInput, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
 
-        val btnRow = LinearLayout(this).apply {
+        val pfpBtnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(8), 0, 0)
         }
-        var dialogRef: AlertDialog? = null
-
-        val btnChangePfp = Button(this).apply {
-            text = "Ganti Foto (PFP)"
-            isAllCaps = false
+        val btnChangePfp = TextView(this).apply {
+            text = "Ganti Foto"
+            setTextColor(Color.parseColor("#FFE2E8F0"))
+            textSize = 11.5f
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1FFFFFFF"))
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
             setOnClickListener {
                 pendingAvatarProfileId = pid
-                dialogRef?.dismiss()
+                closeModal()
                 launchImagePicker(reqPickAvatarExisting)
             }
         }
-        btnRow.addView(btnChangePfp)
+        pfpBtnRow.addView(btnChangePfp)
 
         if (avatarPath.isNotBlank()) {
-            val btnResetPfp = Button(this).apply {
+            val btnResetPfp = TextView(this).apply {
                 text = "Hapus Foto"
-                isAllCaps = false
+                setTextColor(Color.parseColor("#FFFCA5A5"))
+                textSize = 11.5f
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#24EF4444"))
+                    cornerRadius = dp(10).toFloat()
+                    setStroke(dp(1), Color.parseColor("#44EF4444"))
+                }
                 setOnClickListener {
                     updateProfileAvatarPath(pid, "")
                     try { File(avatarPath).delete() } catch (_: Exception) {}
-                    dialogRef?.dismiss()
+                    closeModal()
                     showNetflixProfileGate(allowClose = allowClose)
                 }
             }
-            btnRow.addView(btnResetPfp)
+            pfpBtnRow.addView(btnResetPfp, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(8) })
         }
-        wrap.addView(btnRow)
+        rightCol.addView(pfpBtnRow)
+        bodyRow.addView(rightCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(bodyRow)
 
-        val builder = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Edit Profil")
-            .setView(wrap)
-            .setPositiveButton("Simpan Nama") { _, _ ->
-                val newName = nameInput.text?.toString()?.trim().orEmpty()
-                if (newName.isNotEmpty()) {
-                    val arr = getProfilesArray()
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        if (o.optString("id") == pid) {
-                            o.put("name", newName)
-                            break
+        // Color Accent Picker
+        val colorLabel = TextView(this).apply {
+            text = "Warna Aksen & Fluid"
+            setTextColor(Color.parseColor("#FFA9BBD4"))
+            textSize = 11f
+            setPadding(0, dp(12), 0, dp(6))
+        }
+        panel.addView(colorLabel)
+
+        val swatchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val swatchViews = mutableListOf<View>()
+        for (hex in avatarColors) {
+            val cInt = try { Color.parseColor(hex) } catch (_: Exception) { Color.BLUE }
+            val sw = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(cInt)
+                    setStroke(dp(if (hex.equals(selectedColor, true)) 3 else 1), Color.parseColor(if (hex.equals(selectedColor, true)) "#FFFFFFFF" else "#33FFFFFF"))
+                }
+            }
+            sw.setOnClickListener {
+                selectedColor = hex
+                avatarContainer.removeAllViews()
+                avatarContainer.addView(
+                    buildProfileAvatarView(nameInput.text?.toString().orEmpty().ifBlank { currentName }, selectedColor, avatarPath, 76, isCurrent),
+                    FrameLayout.LayoutParams(dp(76), dp(76))
+                )
+                for ((idx, v) in swatchViews.withIndex()) {
+                    val h2 = avatarColors[idx]
+                    val active = h2.equals(selectedColor, true)
+                    v.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.parseColor(h2))
+                        setStroke(dp(if (active) 3 else 1), Color.parseColor(if (active) "#FFFFFFFF" else "#33FFFFFF"))
+                    }
+                }
+            }
+            swatchViews.add(sw)
+            swatchRow.addView(sw, LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(10) })
+        }
+        panel.addView(swatchRow)
+
+        // Baris tombol aksi bawah (Hapus / Reset Sesi / Masuk / Simpan)
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(16), 0, 0)
+        }
+
+        if (arr0.length() > 1) {
+            val btnDel = TextView(this).apply {
+                text = "Hapus Profil"
+                setTextColor(Color.parseColor("#FFFCA5A5"))
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#29EF4444"))
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), Color.parseColor("#55EF4444"))
+                }
+                setOnClickListener {
+                    closeModal()
+                    confirmAndDeleteProfile(pid, currentName, avatarPath, isCurrent, allowClose, null)
+                }
+            }
+            actionRow.addView(btnDel)
+        }
+
+        val btnResetSession = TextView(this).apply {
+            text = "Reset Sesi"
+            setTextColor(Color.parseColor("#FFE2E8F0"))
+            textSize = 12f
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#18FFFFFF"))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#2AFFFFFF"))
+            }
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Reset Sesi '$currentName'?")
+                    .setMessage("Cookie & cache profil ini akan dibersihkan (nama & foto tetap aman).")
+                    .setNegativeButton("Batal", null)
+                    .setPositiveButton("Reset") { _, _ ->
+                        resetProfileSessionData(pid)
+                        Toast.makeText(this@MainActivity, "Sesi '$currentName' dibersihkan", Toast.LENGTH_SHORT).show()
+                        if (isCurrent) {
+                            try { CookieManager.getInstance().removeAllCookies(null) } catch (_: Exception) {}
                         }
                     }
-                    saveProfilesArray(arr)
-                    if (isCurrent) activeProfileName = newName
-                }
-                showNetflixProfileGate(allowClose = allowClose)
+                    .show()
             }
-            .setNegativeButton("Batal", null)
+        }
+        actionRow.addView(btnResetSession, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { leftMargin = dp(8) })
 
-        val curArr = getProfilesArray()
-        if (curArr.length() > 1 && !isCurrent) {
-            builder.setNeutralButton("Hapus Profil") { _, _ ->
-                val nextArr = JSONArray()
-                for (i in 0 until curArr.length()) {
-                    val o = curArr.optJSONObject(i) ?: continue
-                    if (o.optString("id") != pid) nextArr.put(o)
+        actionRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+
+        val btnSave = TextView(this).apply {
+            text = "Simpan"
+            setTextColor(Color.parseColor("#FF0A0F1A"))
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FFF1F5F9"))
+                cornerRadius = dp(12).toFloat()
+            }
+            setOnClickListener {
+                val newName = nameInput.text?.toString()?.trim().orEmpty()
+                val arr = getProfilesArray()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.optString("id") == pid) {
+                        if (newName.isNotEmpty()) o.put("name", newName)
+                        o.put("color", selectedColor)
+                        break
+                    }
                 }
-                saveProfilesArray(nextArr)
-                if (avatarPath.isNotBlank()) {
-                    try { File(avatarPath).delete() } catch (_: Exception) {}
+                saveProfilesArray(arr)
+                if (isCurrent) {
+                    if (newName.isNotEmpty()) activeProfileName = newName
+                    activeProfileColor = selectedColor
                 }
+                closeModal()
                 showNetflixProfileGate(allowClose = allowClose)
             }
         }
+        actionRow.addView(btnSave)
+        panel.addView(actionRow)
 
-        val dialog = builder.create()
-        dialogRef = dialog
-        dialog.show()
+        modalRoot.addView(
+            panel,
+            FrameLayout.LayoutParams(dp(460), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
+        profileGateOverlay.addView(
+            modalRoot,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        modalRoot.animate().alpha(1f).setDuration(180L).start()
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220L).setInterpolator(DecelerateInterpolator()).start()
     }
 
     private fun savePngToGallery(base64DataUrl: String, fileName: String): Boolean {
@@ -1937,7 +2315,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "7.5.3"
+        @JavascriptInterface fun getAppVersion(): String = "7.5.4"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -1968,7 +2346,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.3")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.4")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -1978,7 +2356,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.3")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/7.5.4")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {
@@ -2022,6 +2400,7 @@ class FluidAuroraView(context: Context) : View(context) {
         const val STAGE_PICKER = 0
         const val STAGE_LOADING = 1
         const val STAGE_WELCOME = 2
+        const val STAGE_DELETE = 3
     }
 
     private var running = false
@@ -2081,6 +2460,15 @@ class FluidAuroraView(context: Context) : View(context) {
                 tgtC2G = (aG * 0.45f + 165f * 0.55f)
                 tgtC2B = (aB * 0.45f + 250f * 0.55f)
                 tgtC3R = 186f; tgtC3G = 214f; tgtC3B = 255f
+            }
+            STAGE_DELETE -> {
+                tgtSpeed = 1.15f
+                tgtAmp = 0.16f
+                tgtLum = 0.92f
+                tgtTopR = 46f; tgtTopG = 14f; tgtTopB = 24f
+                tgtC1R = 239f; tgtC1G = 68f; tgtC1B = 68f
+                tgtC2R = 190f; tgtC2G = 56f; tgtC2B = 82f
+                tgtC3R = 148f; tgtC3G = 163f; tgtC3B = 184f
             }
             else -> { // STAGE_WELCOME
                 tgtSpeed = 0.52f
