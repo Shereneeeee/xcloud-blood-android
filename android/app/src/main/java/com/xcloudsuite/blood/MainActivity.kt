@@ -525,7 +525,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta30"
+            override fun getAppVersion(): String = "8.0.0-beta31"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
@@ -3395,7 +3395,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta30"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta31"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -3541,15 +3541,18 @@ class FluidAuroraView(context: Context) : View(context) {
         colorFilter = android.graphics.ColorMatrixColorFilter(cm)
     }
     private val mangaRowLabels = arrayOf("CHAINSAW MAN", "VAGABOND", "BERSERK")
-    private val mangaRowUrls = arrayOf(
+    private val mangaSubreddits = arrayOf(
+        "ChainsawMan",
+        "vagabondmanga",
+        "Berserk"
+    )
+    private val mangaSeedUrls = arrayOf(
         arrayOf(
             "https://cdna.artstation.com/p/assets/images/images/055/464/596/large/nestor-ramos-rochaku-chainsaw-man-estilo-kentaro-miura-2.jpg?1666995441",
             "https://i.redd.it/hml1juqsw4ad1.png",
             "https://i.redd.it/1aqyf6uywlf21.jpg"
         ),
-        arrayOf(
-            "https://i.redd.it/juil94ff2rm41.jpg"
-        ),
+        emptyArray(),
         arrayOf(
             "https://i.ebayimg.com/images/g/s9sAAeSwU8Fpp3u3/s-l1200.jpg",
             "https://i.redd.it/l41y2gm8nxd21.png"
@@ -3557,6 +3560,7 @@ class FluidAuroraView(context: Context) : View(context) {
     )
     private val mangaBitmaps = Array<MutableList<Bitmap>>(3) { mutableListOf() }
     @Volatile private var mangaLoadStarted = false
+    private val inkEdgePath = Path()
 
     fun setThemeMode(mode: String) {
         themeMode = mode.lowercase()
@@ -3564,51 +3568,116 @@ class FluidAuroraView(context: Context) : View(context) {
         invalidate()
     }
 
+    private fun fetchMangaImageBytes(url: String, cacheFile: java.io.File): ByteArray? {
+        if (cacheFile.exists() && cacheFile.length() > 1024L) {
+            return try { cacheFile.readBytes() } catch (_: Exception) { null }
+        }
+        return try {
+            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 6500
+                readTimeout = 8000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) xCloudSuiteBlood/8.0")
+            }
+            val data = if (conn.responseCode in 200..299) {
+                conn.inputStream.use { it.readBytes() }
+            } else null
+            conn.disconnect()
+            if (data != null && data.size > 1024) {
+                try { cacheFile.writeBytes(data) } catch (_: Exception) {}
+            }
+            data
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun decodePortraitBitmap(bytes: ByteArray, requirePortrait: Boolean): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val bw = bounds.outWidth
+            val bh = bounds.outHeight
+            if (bw <= 0 || bh <= 0) return null
+            if (requirePortrait && bw > (bh * 1.12f).toInt()) return null
+            var sample = 1
+            while (bw / sample > 420) sample *= 2
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun ensureMangaPanelsLoaded() {
         if (mangaLoadStarted) return
         mangaLoadStarted = true
         kotlin.concurrent.thread {
-            val cacheDir = java.io.File(context.cacheDir, "manga_panels").apply { mkdirs() }
-            for (rowIdx in mangaRowUrls.indices) {
-                for ((pIdx, url) in mangaRowUrls[rowIdx].withIndex()) {
-                    try {
-                        val f = java.io.File(cacheDir, "r${rowIdx}_p${pIdx}.img")
-                        val bytes: ByteArray? = if (f.exists() && f.length() > 1024L) {
-                            f.readBytes()
-                        } else {
-                            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                                connectTimeout = 7000
-                                readTimeout = 9000
-                                instanceFollowRedirects = true
-                                setRequestProperty("User-Agent", "Mozilla/5.0 (Android) xCloudSuite/8.0")
-                            }
-                            val data = if (conn.responseCode in 200..299) {
-                                conn.inputStream.use { it.readBytes() }
-                            } else null
-                            conn.disconnect()
-                            if (data != null && data.size > 1024) {
-                                try { f.writeBytes(data) } catch (_: Exception) {}
-                            }
-                            data
-                        }
-                        if (bytes != null) {
-                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                            var sample = 1
-                            while (bounds.outWidth / sample > 560) sample *= 2
-                            val opts = BitmapFactory.Options().apply {
-                                inSampleSize = sample
-                                inPreferredConfig = Bitmap.Config.RGB_565
-                            }
-                            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                            if (decoded != null) {
-                                synchronized(mangaBitmaps) {
-                                    mangaBitmaps[rowIdx].add(decoded)
+            val cacheDir = java.io.File(context.cacheDir, "manga_panels_v2").apply { mkdirs() }
+            for (rowIdx in mangaSubreddits.indices) {
+                val targetList = mutableListOf<String>()
+                // 1. Ambil daftar panel portrait asli dari feed Reddit publik (filter SFW & portrait)
+                try {
+                    val sub = mangaSubreddits[rowIdx]
+                    val apiUrl = "https://www.reddit.com/r/$sub/top.json?t=all&limit=45"
+                    val conn = (java.net.URL(apiUrl).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 7000
+                        readTimeout = 8000
+                        setRequestProperty("User-Agent", "android:com.xcloudsuite.blood:v8.0 (by /u/Shereneeeee)")
+                    }
+                    if (conn.responseCode in 200..299) {
+                        val jsonTxt = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        val children = org.json.JSONObject(jsonTxt)
+                            .optJSONObject("data")
+                            ?.optJSONArray("children")
+                        if (children != null) {
+                            for (i in 0 until children.length()) {
+                                val d = children.optJSONObject(i)?.optJSONObject("data") ?: continue
+                                if (d.optBoolean("over_18", false)) continue
+                                val hint = d.optString("post_hint", "")
+                                val u = d.optString("url_overridden_by_dest", d.optString("url", ""))
+                                if ((hint == "image" || u.endsWith(".jpg", true) || u.endsWith(".png", true) || u.endsWith(".jpeg", true)) &&
+                                    (u.contains("i.redd.it") || u.contains("i.imgur.com"))
+                                ) {
+                                    // Cek dimensi preview bila tersedia agar dominan portrait
+                                    val srcObj = d.optJSONObject("preview")
+                                        ?.optJSONArray("images")
+                                        ?.optJSONObject(0)
+                                        ?.optJSONObject("source")
+                                    val pw = srcObj?.optInt("width", 0) ?: 0
+                                    val ph = srcObj?.optInt("height", 0) ?: 0
+                                    if (pw == 0 || ph == 0 || pw <= (ph * 1.15f).toInt()) {
+                                        if (!targetList.contains(u)) targetList.add(u)
+                                    }
                                 }
-                                postInvalidate()
+                                if (targetList.size >= 14) break
                             }
                         }
-                    } catch (_: Exception) {}
+                    }
+                    conn.disconnect()
+                } catch (_: Exception) {}
+
+                // 2. Tambahkan seed terverifikasi (fallback jika Reddit dibatasi)
+                for (seed in mangaSeedUrls[rowIdx]) {
+                    if (!targetList.contains(seed)) targetList.add(seed)
+                }
+
+                var loadedCount = 0
+                for ((pIdx, url) in targetList.withIndex()) {
+                    if (loadedCount >= 10) break
+                    val hash = kotlin.math.abs(url.hashCode()).toString(16)
+                    val f = java.io.File(cacheDir, "r${rowIdx}_$hash.img")
+                    val bytes = fetchMangaImageBytes(url, f) ?: continue
+                    val bmp = decodePortraitBitmap(bytes, requirePortrait = loadedCount < 8 && !mangaSeedUrls[rowIdx].contains(url))
+                        ?: continue
+                    synchronized(mangaBitmaps) {
+                        mangaBitmaps[rowIdx].add(bmp)
+                    }
+                    loadedCount++
+                    if (loadedCount <= 3 || loadedCount % 2 == 0) postInvalidate()
                 }
             }
         }
@@ -4177,28 +4246,34 @@ class FluidAuroraView(context: Context) : View(context) {
         ensureMangaPanelsLoaded()
         val d = resources.displayMetrics.density
         bgPaint.shader = null
-        bgPaint.color = Color.parseColor("#070709")
+        bgPaint.color = Color.parseColor("#060608")
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        val gutter = 8f * d
+        val gutter = 6f * d
         val rowH = (h - gutter * 4f) / 3f
-        val panelW = (rowH * 1.62f).coerceAtLeast(180f * d)
+        // Panel PORTRAIT agar banyak variasi terlihat sekaligus dan tidak repetitive!
+        val panelW = (rowH * 0.72f).coerceAtLeast(78f * d)
         val stride = panelW + gutter
         val srcRect = android.graphics.Rect()
         val dstRect = android.graphics.RectF()
-        val speeds = floatArrayOf(34f * d, -42f * d, 28f * d)
+        val speeds = floatArrayOf(22f * d, -28f * d, 19f * d)
 
         for (r in 0 until 3) {
             val ry = gutter + r * (rowH + gutter)
             val bmps = synchronized(mangaBitmaps) { mangaBitmaps[r].toList() }
-            val rawShift = (phase * speeds[r] * 2.2f) % stride
-            val startX = if (rawShift > 0f) rawShift - stride else rawShift
-            var x = startX
-            var slot = 0
-            while (x < w + stride) {
+            // Indeks kontinu berbasis floor() agar panel TIDAK PERNAH melompat/ganti sendiri saat wrap!
+            val totalOffset = phase * speeds[r] * 1.9f
+            val baseIndex = kotlin.math.floor((totalOffset / stride).toDouble()).toInt()
+            val startX = totalOffset - baseIndex * stride - stride
+            val count = ((w / stride).toInt() + 4)
+
+            for (slot in 0 until count) {
+                val x = startX + slot * stride
+                val worldId = slot - baseIndex
                 dstRect.set(x, ry, x + panelW, ry + rowH)
                 if (bmps.isNotEmpty()) {
-                    val bmp = bmps[(slot + r) % bmps.size]
+                    val idx = ((worldId + r * 3) % bmps.size + bmps.size) % bmps.size
+                    val bmp = bmps[idx]
                     val bw = bmp.width; val bh = bmp.height
                     val targetRatio = panelW / rowH
                     val bmpRatio = bw.toFloat() / bh.coerceAtLeast(1).toFloat()
@@ -4213,124 +4288,72 @@ class FluidAuroraView(context: Context) : View(context) {
                     }
                     canvas.drawBitmap(bmp, srcRect, dstRect, mangaBitmapPaint)
                 } else {
-                    // Offline stylized manga ink fallback panel
                     themePaint.style = Paint.Style.FILL
-                    themePaint.color = if ((slot + r) % 2 == 0) Color.parseColor("#FF18181B") else Color.parseColor("#FF27272A")
+                    themePaint.color = if (((worldId + r) and 1) == 0) Color.parseColor("#FF18181B") else Color.parseColor("#FF242429")
                     canvas.drawRect(dstRect, themePaint)
-                    themePaint.color = Color.argb(38, 255, 255, 255)
-                    for (k in 0..5) {
+                    themePaint.color = Color.argb(42, 255, 255, 255)
+                    for (k in 0..4) {
                         canvas.drawLine(
-                            dstRect.left + k * (panelW / 5f), dstRect.bottom,
-                            dstRect.left + k * (panelW / 5f) + 28f * d, dstRect.top, themePaint
+                            dstRect.left + k * (panelW / 4f), dstRect.bottom,
+                            dstRect.left + k * (panelW / 4f) + 18f * d, dstRect.top, themePaint
                         )
                     }
-                    themePaint.color = Color.argb(120, 244, 244, 245)
-                    themePaint.textSize = 16f * d
+                    themePaint.color = Color.argb(115, 244, 244, 245)
+                    themePaint.textSize = 10.5f * d
                     themePaint.typeface = Typeface.DEFAULT_BOLD
-                    canvas.drawText(mangaRowLabels[r], dstRect.left + 12f * d, dstRect.centerY() + 6f * d, themePaint)
+                    canvas.drawText(mangaRowLabels[r], dstRect.left + 8f * d, dstRect.centerY() + 4f * d, themePaint)
                 }
-                // Crisp white/ink manga panel border
+                // Border tinta tegas di sekeliling panel
                 themePaint.style = Paint.Style.STROKE
-                themePaint.strokeWidth = 2.2f * d
-                themePaint.color = Color.argb(175, 244, 244, 245)
+                themePaint.strokeWidth = 2.0f * d
+                themePaint.color = Color.argb(190, 244, 244, 245)
                 canvas.drawRect(dstRect, themePaint)
                 themePaint.style = Paint.Style.FILL
-                x += stride
-                slot++
             }
         }
-        // Dark contrast scrim so UI text & cards remain super readable
-        themePaint.color = Color.parseColor("#B5060609")
+
+        // Scrim gelap lembut agar UI tetap jelas terbaca
+        themePaint.color = Color.parseColor("#B0060609")
         canvas.drawRect(0f, 0f, w, h, themePaint)
-    }
 
-    private fun drawCuteTheme(canvas: Canvas, w: Float, h: Float) {
-        bgPaint.shader = LinearGradient(
-            0f, 0f, w, h,
-            intArrayOf(Color.parseColor("#2E1047"), Color.parseColor("#541D4F"), Color.parseColor("#231942")),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        // Efek coretan ink tebal random di pinggir-pinggir layar (statis per seed agar tidak berkedip)
+        themePaint.style = Paint.Style.STROKE
+        themePaint.strokeCap = Paint.Cap.ROUND
+        // Pinggir kiri & kanan (goresan kuas miring tebal)
+        val sideSeed = floatArrayOf(0.08f, 0.19f, 0.34f, 0.49f, 0.63f, 0.78f, 0.91f)
+        for ((i, sy) in sideSeed.withIndex()) {
+            val y0 = sy * h
+            val lenL = (18f + (i % 3) * 14f) * d
+            themePaint.strokeWidth = (3.5f + (i % 3) * 2.8f) * d
+            themePaint.color = if (i % 2 == 0) Color.argb(190, 0, 0, 0) else Color.argb(135, 250, 250, 250)
+            inkEdgePath.reset()
+            inkEdgePath.moveTo(-4f * d, y0)
+            inkEdgePath.lineTo(lenL, y0 + ((if (i % 2 == 0) -1 else 1) * (8f + (i % 4) * 4f) * d))
+            canvas.drawPath(inkEdgePath, themePaint)
 
-        // Soft glowing pastel clouds/blobs
-        blobPaint.shader = RadialGradient(
-            w * 0.25f, h * 0.30f, h * 0.52f,
-            intArrayOf(Color.parseColor("#44F9A8D4"), Color.TRANSPARENT),
-            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(w * 0.25f, h * 0.30f, h * 0.52f, blobPaint)
-        blobPaint.shader = RadialGradient(
-            w * 0.78f, h * 0.68f, h * 0.56f,
-            intArrayOf(Color.parseColor("#44C4B5FD"), Color.TRANSPARENT),
-            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(w * 0.78f, h * 0.68f, h * 0.56f, blobPaint)
-
-        val d = resources.displayMetrics.density
-        // Floating pastel hearts
-        for (i in 0 until 14) {
-            val baseX = ((i * 0.29f + 0.08f) % 1f) * w + sin(phase * 1.1f + i) * 18f * d
-            val rise = ((phase * (0.08f + (i % 3) * 0.03f)) + i * 0.19f) % 1f
-            val y = h * (1.08f - rise * 1.18f)
-            val r = (5.5f + (i % 3) * 2.2f) * d
-            val a = (sin(rise * 3.14159f) * 175f).toInt().coerceIn(0, 195)
-            themePaint.color = if (i % 2 == 0) Color.argb(a, 244, 114, 182) else Color.argb(a, 252, 231, 243)
-            canvas.drawCircle(baseX - r * 0.45f, y - r * 0.25f, r * 0.52f, themePaint)
-            canvas.drawCircle(baseX + r * 0.45f, y - r * 0.25f, r * 0.52f, themePaint)
-            ribbonPath.reset()
-            ribbonPath.moveTo(baseX - r * 0.92f, y)
-            ribbonPath.lineTo(baseX, y + r * 1.05f)
-            ribbonPath.lineTo(baseX + r * 0.92f, y)
-            ribbonPath.close()
-            canvas.drawPath(ribbonPath, themePaint)
+            val lenR = (16f + ((i + 1) % 3) * 15f) * d
+            inkEdgePath.reset()
+            inkEdgePath.moveTo(w + 4f * d, y0 + 12f * d)
+            inkEdgePath.lineTo(w - lenR, y0 + ((if (i % 2 == 0) 1 else -1) * (10f + (i % 3) * 5f) * d))
+            canvas.drawPath(inkEdgePath, themePaint)
         }
-        // Soft bouncing bubbles
-        for (i in 0 until 10) {
-            val bx = ((i * 0.41f + 0.15f) % 1f) * w
-            val by = ((phase * (0.05f + (i % 2) * 0.02f) + i * 0.23f) % 1f) * h
-            themePaint.color = Color.argb(45, 255, 255, 255)
-            canvas.drawCircle(bx, by, (10f + (i % 4) * 5f) * d, themePaint)
+        // Pinggir atas & bawah (coretan tinta tebal + percikan dot)
+        val topSeed = floatArrayOf(0.06f, 0.17f, 0.31f, 0.44f, 0.58f, 0.73f, 0.88f)
+        for ((i, sx) in topSeed.withIndex()) {
+            val x0 = sx * w
+            val lenT = (12f + (i % 3) * 10f) * d
+            themePaint.strokeWidth = (3.8f + (i % 2) * 3.0f) * d
+            themePaint.color = if (i % 3 == 0) Color.argb(145, 250, 250, 250) else Color.argb(200, 0, 0, 0)
+            canvas.drawLine(x0, -3f * d, x0 + (if (i % 2 == 0) 12f else -10f) * d, lenT, themePaint)
+            canvas.drawLine(x0 + 18f * d, h + 3f * d, x0 + (if (i % 2 == 0) 6f else 28f) * d, h - lenT, themePaint)
         }
-    }
-
-    private fun drawSakuraTheme(canvas: Canvas, w: Float, h: Float) {
-        bgPaint.shader = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(Color.parseColor("#1D0E26"), Color.parseColor("#3B1836"), Color.parseColor("#1A1024")),
-            floatArrayOf(0f, 0.58f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
-
-        // Moonlit soft sakura halo
-        val mx = w * 0.80f; val my = h * 0.24f
-        val mr = kotlin.math.min(w, h) * 0.14f
-        blobPaint.shader = RadialGradient(
-            mx, my, mr * 2.6f,
-            intArrayOf(Color.parseColor("#44FCE7F3"), Color.parseColor("#22F472B6"), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(mx, my, mr * 2.6f, blobPaint)
-        themePaint.color = Color.parseColor("#CCFDF2F8")
-        canvas.drawCircle(mx, my, mr * 0.65f, themePaint)
-
-        // Gentle falling & rotating cherry blossom petals
-        val d = resources.displayMetrics.density
-        for (i in 0 until 28) {
-            val fall = ((phase * (0.11f + (i % 4) * 0.03f)) + (i * 0.17f)) % 1f
-            val driftX = ((i * 0.37f) + fall * 0.26f + sin(phase * 1.4f + i) * 0.04f) % 1.15f - 0.08f
-            val px = driftX * w
-            val py = (fall * 1.16f - 0.08f) * h
-            val rx = (5.5f + (i % 3) * 2.4f) * d
-            val ry = rx * 0.52f
-            val a = (sin(fall * 3.14159f) * 205f).toInt().coerceIn(0, 220)
-            canvas.save()
-            canvas.translate(px, py)
-            canvas.rotate((phase * 48f + i * 33f) % 360f)
-            themePaint.color = if (i % 3 == 0) Color.argb(a, 249, 168, 212) else if (i % 3 == 1) Color.argb(a, 251, 207, 232) else Color.argb(a, 253, 242, 248)
-            canvas.drawOval(-rx, -ry, rx, ry, themePaint)
-            canvas.restore()
+        // Percikan tinta kecil di sudut layar
+        themePaint.style = Paint.Style.FILL
+        val splatX = floatArrayOf(0.03f, 0.05f, 0.08f, 0.92f, 0.95f, 0.97f, 0.04f, 0.96f)
+        val splatY = floatArrayOf(0.09f, 0.14f, 0.06f, 0.08f, 0.15f, 0.05f, 0.90f, 0.88f)
+        for (i in splatX.indices) {
+            themePaint.color = if (i % 2 == 0) Color.argb(180, 0, 0, 0) else Color.argb(130, 244, 244, 245)
+            canvas.drawCircle(splatX[i] * w, splatY[i] * h, (2.2f + (i % 3) * 1.9f) * d, themePaint)
         }
     }
 
