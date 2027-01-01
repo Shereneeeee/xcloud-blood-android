@@ -268,163 +268,157 @@ class NativeShellStage(
     // =========================================================================
     // TAB 1: BERANDA (Hero Featured + xCloud Category Rails)
     // =========================================================================
+    private var berandaSearchQuery: String = ""
+
     private fun buildBerandaTab(): View {
-        val scroll = ScrollView(context).apply {
-            isVerticalScrollBarEnabled = false
-        }
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(2), dp(4), dp(18))
+            setPadding(dp(4), dp(2), dp(4), dp(14))
         }
 
         val auth = callbacks.getAuthState()
-        val featured = games.firstOrNull() ?: catalogClient.getCuratedFallbackCatalog().first()
         val accent = accentColorInt()
 
-        // Hero Banner
-        val hero = LinearLayout(context).apply {
+        // Top compact Search Bar + status chip (menggantikan hero banner besar)
+        val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(16))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.argb(135, Color.red(accent), Color.green(accent), Color.blue(accent)),
-                    Color.parseColor("#B00B1528"),
-                    Color.parseColor("#D0070D19")
-                )
-            ).apply {
-                cornerRadius = dp(20).toFloat()
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#550B1426"))
+                cornerRadius = dp(16).toFloat()
                 setStroke(dp(1), Color.parseColor("#38FFFFFF"))
             }
         }
-        val heroLeft = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
+        val searchIcon = TextView(context).apply {
+            text = "⌕"
+            textSize = 18f
+            setTextColor(Color.parseColor("#FFB9CFEA"))
+            setPadding(dp(4), 0, dp(8), 0)
         }
-        val badgeRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val heroBadge = makeChip(if (auth.signedIn) "TERHUBUNG • ${auth.gamertag}" else "FEATURED • ${featured.badge}", "#33FFFFFF", "#FFFFFFFF")
-        badgeRow.addView(heroBadge)
-        if (!auth.signedIn) {
-            val loginMini = makeChip("Login Microsoft", "#443B82F6", "#FFDCEBFF").apply {
-                setOnClickListener { callbacks.onOpenWebLogin() }
-            }
-            badgeRow.addView(loginMini, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = dp(8) })
-        }
-        heroLeft.addView(badgeRow)
+        topRow.addView(searchIcon)
 
-        val heroTitle = TextView(context).apply {
-            text = featured.title
+        val searchInput = EditText(context).apply {
+            hint = "Cari game xCloud (Fortnite, Marvel Rivals, dll)..."
+            setHintTextColor(Color.parseColor("#FF8098B8"))
             setTextColor(Color.WHITE)
-            textSize = 24f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(8), 0, dp(2))
+            textSize = 13f
+            setText(berandaSearchQuery)
+            background = null
+            maxLines = 1
+            setPadding(0, dp(2), 0, dp(2))
         }
-        heroLeft.addView(heroTitle)
+        topRow.addView(searchInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        val heroSub = TextView(context).apply {
-            text = "${featured.publisher} • ${featured.category} • Siap streaming di ruang profil terisolasi"
-            setTextColor(Color.parseColor("#FFC5D6EC"))
-            textSize = 11.5f
-            setPadding(0, 0, 0, dp(12))
-        }
-        heroLeft.addView(heroSub)
-
-        val heroBtns = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val playBtn = TextView(context).apply {
-            text = "▶  Mainkan Sekarang"
-            setTextColor(Color.parseColor("#FF08101C"))
-            textSize = 12.5f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(18), dp(8), dp(18), dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = dp(18).toFloat()
-            }
-            setOnClickListener { callbacks.onLaunchGame(featured) }
-        }
-        heroBtns.addView(playBtn)
-
-        val browseBtn = TextView(context).apply {
-            text = "Lihat Library"
-            setTextColor(Color.parseColor("#FFE2E8F0"))
-            textSize = 12f
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#24FFFFFF"))
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
-            }
+        val statusChip = makeChip(
+            if (auth.signedIn) "● ${auth.gamertag}" else "Login Xbox",
+            if (auth.signedIn) "#3322C55E" else "#553B82F6",
+            if (auth.signedIn) "#FF86EFAC" else "#FFDCEBFF"
+        ).apply {
             setOnClickListener {
-                activeTab = "library"
-                updateNavStyles()
-                renderActiveTab(animate = true)
+                if (!auth.signedIn) callbacks.onOpenWebLogin()
+                else callbacks.onRefreshCatalog()
             }
         }
-        heroBtns.addView(browseBtn, LinearLayout.LayoutParams(
+        topRow.addView(statusChip, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { leftMargin = dp(10) })
-        heroLeft.addView(heroBtns)
-
-        hero.addView(heroLeft, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        col.addView(hero, LinearLayout.LayoutParams(
+        ).apply { leftMargin = dp(8) })
+        col.addView(topRow, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(14) })
+        ).apply { bottomMargin = dp(10) })
 
-        // Category Rails matching xCloud sections
-        val rails = listOf(
-            "Populer di Cloud" to games.filter { it.category == "Populer" || it.category == "Gratis" }.ifEmpty { games },
-            "Gratis Dimainkan" to games.filter { it.category == "Gratis" }.ifEmpty { games.take(4) },
-            "Aksi & Shooter" to games.filter { it.category == "Aksi" }.ifEmpty { games.take(4) },
-            "Balapan & Simulasi" to games.filter { it.category == "Balapan" }.ifEmpty { games.take(4) },
-            "RPG & Petualangan" to games.filter { it.category == "RPG" }.ifEmpty { games.take(4) },
-            "Santai & Keluarga" to games.filter { it.category == "Santai" }.ifEmpty { games.take(4) },
-            "Baru Ditambahkan" to games.filter { it.category == "Baru" }.ifEmpty { games.takeLast(4) }
-        )
-
-        for ((railTitle, list) in rails) {
-            if (list.isEmpty()) continue
-            val header = TextView(context).apply {
-                text = railTitle
-                setTextColor(Color.WHITE)
-                textSize = 14f
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(2), dp(6), 0, dp(8))
-            }
-            col.addView(header)
-
-            val hScroll = HorizontalScrollView(context).apply {
-                isHorizontalScrollBarEnabled = false
-                clipToPadding = false
-            }
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
-            for ((idx, g) in list.take(12).withIndex()) {
-                val card = buildGameCard(g, 168, 96)
-                row.addView(card, LinearLayout.LayoutParams(dp(168), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    if (idx > 0) leftMargin = dp(10)
-                })
-            }
-            hScroll.addView(row)
-            col.addView(hScroll, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) })
+        val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
+        val railsCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(18))
         }
 
-        scroll.addView(col)
-        return scroll
+        fun addRail(title: String, items: List<XCloudGameItem>) {
+            if (items.isEmpty()) return
+            val hdr = TextView(context).apply {
+                text = "$title (${items.size})"
+                setTextColor(Color.WHITE)
+                textSize = 14.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(2), dp(8), dp(2), dp(7))
+            }
+            railsCol.addView(hdr)
+            val hs = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((idx, game) in items.take(28).withIndex()) {
+                val card = buildGameCard(game, widthDp = 176, artHeightDp = 98)
+                row.addView(card, LinearLayout.LayoutParams(
+                    dp(176),
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (idx > 0) leftMargin = dp(10) })
+            }
+            hs.addView(row)
+            railsCol.addView(hs)
+        }
+
+        fun rebuildRails(query: String) {
+            railsCol.removeAllViews()
+            val q = query.trim().lowercase()
+            val all = if (games.isNotEmpty()) games else catalogClient.getCuratedFallbackCatalog()
+            if (q.isNotEmpty()) {
+                val hits = all.filter {
+                    it.title.lowercase().contains(q) ||
+                        it.publisher.lowercase().contains(q) ||
+                        it.category.lowercase().contains(q)
+                }
+                if (hits.isEmpty()) {
+                    railsCol.addView(TextView(context).apply {
+                        text = "Tidak ada game yang cocok dengan "$query""
+                        setTextColor(Color.parseColor("#FF9FB4D2"))
+                        textSize = 12.5f
+                        setPadding(dp(4), dp(18), dp(4), dp(18))
+                    })
+                } else {
+                    addRail("Hasil Pencarian", hits)
+                }
+                return
+            }
+
+            val freeList = all.filter { it.category.equals("Gratis", true) || it.badge.contains("FREE", true) }
+            val popList = all.filter { it.category.equals("Populer", true) || it.badge.contains("POPULER", true) }
+            val actionList = all.filter {
+                val c = it.category.lowercase()
+                c.contains("aksi") || c.contains("action") || c.contains("shoot")
+            }
+            val rpgList = all.filter {
+                val c = it.category.lowercase()
+                c.contains("rpg") || c.contains("petualang") || c.contains("adventure")
+            }
+            val sportList = all.filter {
+                val c = it.category.lowercase()
+                c.contains("olahraga") || c.contains("sport") || c.contains("balap") || c.contains("racing")
+            }
+            val used = (freeList + popList + actionList + rpgList + sportList).map { it.id }.toSet()
+            val otherList = all.filter { it.id !in used }
+
+            addRail("Gratis • Free to Play", freeList)
+            addRail("Populer di Cloud", popList)
+            addRail("Aksi & Shooter", actionList)
+            addRail("RPG & Petualangan", rpgList)
+            addRail("Olahraga & Balapan", sportList)
+            addRail("Semua & Lainnya", otherList.ifEmpty { all })
+        }
+
+        rebuildRails(berandaSearchQuery)
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                berandaSearchQuery = s?.toString().orEmpty()
+                rebuildRails(berandaSearchQuery)
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        scroll.addView(railsCol)
+        col.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        return col
     }
 
     // =========================================================================
@@ -935,14 +929,169 @@ class NativeShellStage(
             addView(row)
         })
 
-        // Credit Footer Card
-        col.addView(buildSectionCard("Tentang & Developer") {
-            val credit = TextView(context).apply {
-                text = "xCloud Suite Blood v${callbacks.getAppVersion()} • Native Shell Tahap 1\nDeveloper: Shereneeeee (github.com/Shereneeeee)"
-                setTextColor(Color.parseColor("#FFA9BBD4"))
-                textSize = 11.5f
+        // Realtime GitHub Developer Card (https://github.com/Shereneeeee)
+        col.addView(buildSectionCard("Developer • GitHub Realtime") {
+            val ghRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
-            addView(credit)
+            val ghAvatarIv = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#24FFFFFF"))
+                }
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(v: View, outline: Outline) {
+                        outline.setOval(0, 0, v.width, v.height)
+                    }
+                }
+            }
+            ghRow.addView(ghAvatarIv, LinearLayout.LayoutParams(dp(58), dp(58)))
+
+            val ghMetaCol = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, dp(8), 0)
+            }
+            val ghNameTv = TextView(context).apply {
+                text = "Shereneeeee"
+                setTextColor(Color.WHITE)
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val ghBioTv = TextView(context).apply {
+                text = "Memuat profil GitHub..."
+                setTextColor(Color.parseColor("#FFAEC4E0"))
+                textSize = 11.5f
+                maxLines = 2
+            }
+            val ghStatsTv = TextView(context).apply {
+                text = "Repos: --  •  Followers: --  •  Following: --"
+                setTextColor(Color.parseColor("#FF7DD3FC"))
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(4), 0, 0)
+            }
+            val ghSubTv = TextView(context).apply {
+                text = "xCloud Suite Blood v${callbacks.getAppVersion()} • github.com/Shereneeeee"
+                setTextColor(Color.parseColor("#FF7E96B8"))
+                textSize = 10f
+                setPadding(0, dp(2), 0, 0)
+            }
+            ghMetaCol.addView(ghNameTv)
+            ghMetaCol.addView(ghBioTv)
+            ghMetaCol.addView(ghStatsTv)
+            ghMetaCol.addView(ghSubTv)
+            ghRow.addView(ghMetaCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(ghRow)
+
+            val ghBtnRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(10), 0, 0)
+            }
+            val syncBtn = TextView(context).apply {
+                text = "↻ Sync GitHub"
+                setTextColor(Color.WHITE)
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(14), dp(7), dp(14), dp(7))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#2A3B82F6"))
+                    cornerRadius = dp(10).toFloat()
+                    setStroke(dp(1), Color.parseColor("#553B82F6"))
+                }
+            }
+            val openBtn = TextView(context).apply {
+                text = "Buka GitHub ↗"
+                setTextColor(Color.WHITE)
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(14), dp(7), dp(14), dp(7))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#24FFFFFF"))
+                    cornerRadius = dp(10).toFloat()
+                    setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+                }
+                setOnClickListener {
+                    try {
+                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Shereneeeee"))
+                        context.startActivity(intent)
+                    } catch (_: Exception) {}
+                }
+            }
+            ghBtnRow.addView(syncBtn)
+            ghBtnRow.addView(openBtn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(8) })
+            addView(ghBtnRow)
+
+            val ghPrefs = context.getSharedPreferences("github_dev_card", Context.MODE_PRIVATE)
+            fun applyGhJson(raw: String) {
+                try {
+                    val o = org.json.JSONObject(raw)
+                    val login = o.optString("login", "Shereneeeee")
+                    val name = o.optString("name", "").ifBlank { login }
+                    val bio = o.optString("bio", "").ifBlank { "Developer xCloud Suite Blood" }
+                    val repos = o.optInt("public_repos", 0)
+                    val followers = o.optInt("followers", 0)
+                    val following = o.optInt("following", 0)
+                    val gists = o.optInt("public_gists", 0)
+                    val loc = o.optString("location", "")
+                    val avatarUrl = o.optString("avatar_url", "")
+                    ghNameTv.text = "$name  @$login"
+                    ghBioTv.text = bio
+                    ghStatsTv.text = "Repos: $repos  •  Followers: $followers  •  Following: $following  •  Gists: $gists"
+                    ghSubTv.text = listOfNotNull(loc.ifBlank { null }, "xCloud Suite Blood v${callbacks.getAppVersion()}", "github.com/$login").joinToString(" • ")
+                    if (avatarUrl.isNotBlank()) {
+                        Thread {
+                            try {
+                                val bmp = catalogClient.loadBitmapFromUrl(avatarUrl)
+                                if (bmp != null) {
+                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                        ghAvatarIv.setImageBitmap(bmp)
+                                    }
+                                }
+                            } catch (_: Exception) {}
+                        }.start()
+                    }
+                } catch (_: Exception) {}
+            }
+            val cachedRaw = ghPrefs.getString("user_json", "").orEmpty()
+            if (cachedRaw.isNotBlank()) applyGhJson(cachedRaw)
+
+            fun fetchGhLive() {
+                syncBtn.text = "Menyinkronkan..."
+                Thread {
+                    var ok = false
+                    var resp = ""
+                    try {
+                        val conn = (java.net.URL("https://api.github.com/users/Shereneeeee").openConnection() as java.net.HttpURLConnection).apply {
+                            requestMethod = "GET"
+                            connectTimeout = 8000
+                            readTimeout = 8000
+                            setRequestProperty("Accept", "application/vnd.github+json")
+                            setRequestProperty("User-Agent", "xCloudSuiteBlood/${callbacks.getAppVersion()}")
+                        }
+                        if (conn.responseCode in 200..299) {
+                            resp = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                            ghPrefs.edit().putString("user_json", resp).putLong("ts", System.currentTimeMillis()).apply()
+                            ok = true
+                        }
+                        conn.disconnect()
+                    } catch (_: Exception) {}
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        syncBtn.text = if (ok) "↻ Sync GitHub" else "↻ Coba Lagi"
+                        if (ok && resp.isNotBlank()) applyGhJson(resp)
+                    }
+                }.start()
+            }
+            syncBtn.setOnClickListener { fetchGhLive() }
+            val lastTs = ghPrefs.getLong("ts", 0L)
+            if (cachedRaw.isBlank() || (System.currentTimeMillis() - lastTs) > 5 * 60 * 1000L) {
+                fetchGhLive()
+            }
         })
 
         scroll.addView(col)

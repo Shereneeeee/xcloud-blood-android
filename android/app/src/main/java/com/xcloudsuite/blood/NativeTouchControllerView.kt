@@ -3,17 +3,21 @@ package com.xcloudsuite.blood
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import org.json.JSONObject
 import kotlin.math.hypot
 
 /**
- * Overlay Touch Controller Xbox native multi-touch (Tahap 3 — layout ergonomis bebas tumpang tindih).
- * Mengirim state 16-bit buttons + 2 analog stick (int16) + 2 trigger (uint16) ke XboxStreamClient.
+ * Overlay Touch Controller Xbox native multi-touch (Tahap 3):
+ * - Layout ergonomis bebas tumpang tindih
+ * - Dynamic Analog Stick (muncul tepat di bawah jempol saat menyentuh area kosong)
+ * - Edit Mode Drag-and-Drop (geser posisi tiap tombol, D-pad & stick lalu simpan permanen)
  */
 class NativeTouchControllerView(
     context: Context,
@@ -25,11 +29,11 @@ class NativeTouchControllerView(
         rightY: Int,
         leftTrigger: Int,
         rightTrigger: Int
-    ) -> Unit
+    ) -> Unit,
+    private val onLayoutSaved: (String) -> Unit = {}
 ) : View(context) {
 
     companion object {
-        // Microsoft xCloud ReportGamepad bitmask (terverifikasi live: 0x0002 membuka Xbox Guide)
         const val BTN_NEXUS = 0x0002
         const val BTN_MENU = 0x0004
         const val BTN_VIEW = 0x0008
@@ -64,6 +68,19 @@ class NativeTouchControllerView(
     private var opacityFraction: Float = 0.72f
     private var scaleFactor: Float = 1.0f
     private var hapticEnabled: Boolean = true
+    var dynamicAnalog: Boolean = false
+        private set
+    var editMode: Boolean = false
+        private set
+
+    // Custom normalized positions (id -> Pair(nx, ny))
+    private val customPos = mutableMapOf<String, Pair<Float, Float>>()
+
+    // Base (home) positions & active draw centers for dynamic analog
+    private var leftStickHomeX = 0f
+    private var leftStickHomeY = 0f
+    private var rightStickHomeX = 0f
+    private var rightStickHomeY = 0f
 
     private var leftStickBaseX = 0f
     private var leftStickBaseY = 0f
@@ -83,9 +100,13 @@ class NativeTouchControllerView(
     private var dpadCy = 0f
     private var dpadRadius = 0f
 
+    private var draggingId: String? = null
+    private var dragOffsetX = 0f
+    private var dragOffsetY = 0f
+
     private val buttons = mutableListOf<ButtonZone>()
     private val pointerButtons = mutableMapOf<Int, Int>()
-    private val pointerTriggers = mutableMapOf<Int, Int>() // 1 = LT, 2 = RT
+    private val pointerTriggers = mutableMapOf<Int, Int>()
     private val pointerDpad = mutableMapOf<Int, Int>()
 
     private var lastMask = -1
@@ -98,6 +119,12 @@ class NativeTouchControllerView(
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val editDashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.6f
+        color = Color.argb(230, 250, 204, 21)
+        pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
+    }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -130,12 +157,67 @@ class NativeTouchControllerView(
         buttons.add(ButtonZone("R3", "R3", BTN_R3, isTrigger = false, isLeftTrigger = false, tintColor = Color.rgb(54, 64, 82), isPill = true))
     }
 
-    fun applyConfig(opacityPercent: Int, scalePercent: Int, haptic: Boolean) {
+    fun applyConfig(opacityPercent: Int, scalePercent: Int, haptic: Boolean, dynAnalog: Boolean = dynamicAnalog) {
         opacityFraction = (opacityPercent.coerceIn(25, 100)) / 100f
         scaleFactor = (scalePercent.coerceIn(80, 120)) / 100f
         hapticEnabled = haptic
+        dynamicAnalog = dynAnalog
         if (width > 0 && height > 0) layoutControls(width.toFloat(), height.toFloat())
         invalidate()
+    }
+
+    fun setEditMode(enabled: Boolean) {
+        if (editMode == enabled) return
+        editMode = enabled
+        draggingId = null
+        resetAllInputs()
+        if (!enabled) {
+            onLayoutSaved(exportLayoutJson())
+        }
+        invalidate()
+    }
+
+    fun resetLayout() {
+        customPos.clear()
+        if (width > 0 && height > 0) layoutControls(width.toFloat(), height.toFloat())
+        onLayoutSaved("")
+        invalidate()
+    }
+
+    fun importLayoutJson(raw: String) {
+        customPos.clear()
+        if (raw.isBlank()) {
+            if (width > 0 && height > 0) layoutControls(width.toFloat(), height.toFloat())
+            invalidate()
+            return
+        }
+        try {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val arr = obj.optJSONArray(k) ?: continue
+                if (arr.length() >= 2) {
+                    val nx = arr.optDouble(0, 0.5).toFloat().coerceIn(0.04f, 0.96f)
+                    val ny = arr.optDouble(1, 0.5).toFloat().coerceIn(0.06f, 0.95f)
+                    customPos[k] = nx to ny
+                }
+            }
+        } catch (_: Exception) {}
+        if (width > 0 && height > 0) layoutControls(width.toFloat(), height.toFloat())
+        invalidate()
+    }
+
+    fun exportLayoutJson(): String {
+        val w = width.toFloat().coerceAtLeast(1f)
+        val h = height.toFloat().coerceAtLeast(1f)
+        val obj = JSONObject()
+        for ((k, pair) in customPos) {
+            obj.put(k, org.json.JSONArray().put(pair.first.toDouble()).put(pair.second.toDouble()))
+        }
+        // Pastikan koordinat elemen yang aktif selalu konsisten
+        if (obj.length() == 0) return ""
+        return obj.toString()
     }
 
     fun resetAllInputs() {
@@ -145,6 +227,10 @@ class NativeTouchControllerView(
         leftStickDy = 0f
         rightStickDx = 0f
         rightStickDy = 0f
+        leftStickBaseX = leftStickHomeX
+        leftStickBaseY = leftStickHomeY
+        rightStickBaseX = rightStickHomeX
+        rightStickBaseY = rightStickHomeY
         pointerButtons.clear()
         pointerTriggers.clear()
         pointerDpad.clear()
@@ -157,60 +243,78 @@ class NativeTouchControllerView(
         layoutControls(w.toFloat(), h.toFloat())
     }
 
+    private fun posFor(id: String, defX: Float, defY: Float, w: Float, h: Float): Pair<Float, Float> {
+        val p = customPos[id]
+        return if (p != null) (p.first * w to p.second * h) else (defX to defY)
+    }
+
     private fun layoutControls(w: Float, h: Float) {
         val sc = scaleFactor
         val unit = h * 0.01f * sc
 
-        // Proportional sizes tied strictly to screen height for guaranteed zero overlap in 16:9 / 20:9
         stickRadius = (11.2f * unit).coerceIn(36f, h * 0.145f)
         stickThumbRadius = stickRadius * 0.44f
 
-        // Left Analog Stick (kiri bawah)
-        leftStickBaseX = w * 0.120f
-        leftStickBaseY = h * 0.695f
+        val lHome = posFor("STICK_L", w * 0.120f, h * 0.695f, w, h)
+        leftStickHomeX = lHome.first
+        leftStickHomeY = lHome.second
+        if (leftStickPointerId == -1) {
+            leftStickBaseX = leftStickHomeX
+            leftStickBaseY = leftStickHomeY
+        }
 
-        // D-Pad (sebelah kanan-bawah Left Stick — jarak aman lebar)
+        val dPos = posFor("DPAD", w * 0.258f, h * 0.790f, w, h)
         dpadRadius = (9.2f * unit).coerceIn(28f, h * 0.115f)
-        dpadCx = w * 0.258f
-        dpadCy = h * 0.790f
+        dpadCx = dPos.first
+        dpadCy = dPos.second
 
-        // Right Face Buttons Diamond (kanan primary thumb)
         val faceCx = w * 0.880f
         val faceCy = h * 0.645f
         val faceSpread = (10.5f * unit).coerceIn(28f, h * 0.128f)
         val faceR = (5.4f * unit).coerceIn(18f, h * 0.068f)
 
-        // Right Analog Stick (kiri-bawah Face Buttons — jarak sangat lega dari X!)
-        rightStickBaseX = w * 0.718f
-        rightStickBaseY = h * 0.790f
+        val rHome = posFor("STICK_R", w * 0.718f, h * 0.790f, w, h)
+        rightStickHomeX = rHome.first
+        rightStickHomeY = rHome.second
+        if (rightStickPointerId == -1) {
+            rightStickBaseX = rightStickHomeX
+            rightStickBaseY = rightStickHomeY
+        }
 
         val shoulderW = (w * 0.056f * sc).coerceIn(38f, w * 0.075f)
         val shoulderH = (h * 0.044f * sc).coerceIn(18f, h * 0.056f)
-
         val utilW = (w * 0.040f * sc).coerceIn(30f, w * 0.055f)
         val utilH = (h * 0.030f * sc).coerceIn(13f, h * 0.038f)
-
         val clickW = (w * 0.030f * sc).coerceIn(22f, w * 0.042f)
         val clickH = (h * 0.032f * sc).coerceIn(14f, h * 0.042f)
 
         for (b in buttons) {
+            val (defX, defY) = when (b.id) {
+                "LT" -> (w * 0.088f to h * 0.165f)
+                "LB" -> (w * 0.088f to h * 0.285f)
+                "RT" -> (w * 0.912f to h * 0.165f)
+                "RB" -> (w * 0.912f to h * 0.285f)
+                "L3" -> (w * 0.088f to h * 0.425f)
+                "R3" -> (w * 0.912f to h * 0.425f)
+                "VIEW" -> (w * 0.405f to h * 0.932f)
+                "NEXUS" -> (w * 0.500f to h * 0.932f)
+                "MENU" -> (w * 0.595f to h * 0.932f)
+                "Y" -> (faceCx to faceCy - faceSpread)
+                "X" -> (faceCx - faceSpread to faceCy)
+                "B" -> (faceCx + faceSpread to faceCy)
+                "A" -> (faceCx to faceCy + faceSpread)
+                else -> (b.cx to b.cy)
+            }
+            val pos = posFor(b.id, defX, defY, w, h)
+            b.cx = pos.first
+            b.cy = pos.second
             when (b.id) {
-                "LT" -> { b.cx = w * 0.088f; b.cy = h * 0.165f; b.rx = shoulderW; b.ry = shoulderH }
-                "LB" -> { b.cx = w * 0.088f; b.cy = h * 0.285f; b.rx = shoulderW; b.ry = shoulderH * 0.92f }
-                "RT" -> { b.cx = w * 0.912f; b.cy = h * 0.165f; b.rx = shoulderW; b.ry = shoulderH }
-                "RB" -> { b.cx = w * 0.912f; b.cy = h * 0.285f; b.rx = shoulderW; b.ry = shoulderH * 0.92f }
-
-                "L3" -> { b.cx = w * 0.088f; b.cy = h * 0.425f; b.rx = clickW; b.ry = clickH }
-                "R3" -> { b.cx = w * 0.912f; b.cy = h * 0.425f; b.rx = clickW; b.ry = clickH }
-
-                "VIEW" -> { b.cx = w * 0.405f; b.cy = h * 0.932f; b.rx = utilW; b.ry = utilH }
-                "NEXUS" -> { b.cx = w * 0.500f; b.cy = h * 0.932f; b.rx = utilW * 1.08f; b.ry = utilH * 1.06f }
-                "MENU" -> { b.cx = w * 0.595f; b.cy = h * 0.932f; b.rx = utilW; b.ry = utilH }
-
-                "Y" -> { b.cx = faceCx; b.cy = faceCy - faceSpread; b.rx = faceR; b.ry = faceR }
-                "X" -> { b.cx = faceCx - faceSpread; b.cy = faceCy; b.rx = faceR; b.ry = faceR }
-                "B" -> { b.cx = faceCx + faceSpread; b.cy = faceCy; b.rx = faceR; b.ry = faceR }
-                "A" -> { b.cx = faceCx; b.cy = faceCy + faceSpread; b.rx = faceR; b.ry = faceR }
+                "LT", "RT" -> { b.rx = shoulderW; b.ry = shoulderH }
+                "LB", "RB" -> { b.rx = shoulderW; b.ry = shoulderH * 0.92f }
+                "L3", "R3" -> { b.rx = clickW; b.ry = clickH }
+                "VIEW", "MENU" -> { b.rx = utilW; b.ry = utilH }
+                "NEXUS" -> { b.rx = utilW * 1.08f; b.ry = utilH * 1.06f }
+                else -> { b.rx = faceR; b.ry = faceR }
             }
         }
     }
@@ -222,12 +326,44 @@ class NativeTouchControllerView(
         val activeLt = pointerTriggers.values.any { it == 1 }
         val activeRt = pointerTriggers.values.any { it == 2 }
 
+        // Edit Mode Banner
+        if (editMode) {
+            fillPaint.color = Color.argb(175, 24, 28, 12)
+            tmpRect.set(width * 0.22f, height * 0.04f, width * 0.78f, height * 0.115f)
+            canvas.drawRoundRect(tmpRect, 20f, 20f, fillPaint)
+            canvas.drawRoundRect(tmpRect, 20f, 20f, editDashPaint)
+            textPaint.textSize = (height * 0.026f).coerceAtLeast(18f)
+            textPaint.color = Color.rgb(254, 240, 138)
+            val fm = textPaint.fontMetrics
+            canvas.drawText(
+                "MODE EDIT LAYOUT — Geser tombol • Tekan Back untuk simpan",
+                width * 0.5f,
+                tmpRect.centerY() - (fm.ascent + fm.descent) * 0.5f,
+                textPaint
+            )
+        }
+
         // 1. D-Pad
         drawDpad(canvas, alphaBase, activeMask)
+        if (editMode) canvas.drawCircle(dpadCx, dpadCy, dpadRadius * 1.08f, editDashPaint)
 
-        // 2. Left & Right Analog Sticks
-        drawStick(canvas, leftStickBaseX, leftStickBaseY, leftStickDx, leftStickDy, "L", leftStickPointerId != -1, alphaBase)
-        drawStick(canvas, rightStickBaseX, rightStickBaseY, rightStickDx, rightStickDy, "R", rightStickPointerId != -1, alphaBase)
+        // 2. Left & Right Analog Sticks (hide or show softly when dynamic analog idle)
+        val showL = editMode || !dynamicAnalog || leftStickPointerId != -1
+        val showR = editMode || !dynamicAnalog || rightStickPointerId != -1
+        drawStick(
+            canvas, leftStickBaseX, leftStickBaseY, leftStickDx, leftStickDy, "L",
+            leftStickPointerId != -1,
+            if (showL) alphaBase else (alphaBase * 0.28f).toInt()
+        )
+        drawStick(
+            canvas, rightStickBaseX, rightStickBaseY, rightStickDx, rightStickDy, "R",
+            rightStickPointerId != -1,
+            if (showR) alphaBase else (alphaBase * 0.28f).toInt()
+        )
+        if (editMode) {
+            canvas.drawCircle(leftStickHomeX, leftStickHomeY, stickRadius * 1.05f, editDashPaint)
+            canvas.drawCircle(rightStickHomeX, rightStickHomeY, stickRadius * 1.05f, editDashPaint)
+        }
 
         // 3. Buttons & Triggers
         for (b in buttons) {
@@ -243,13 +379,12 @@ class NativeTouchControllerView(
 
             if (b.isPill) {
                 tmpRect.set(b.cx - b.rx, b.cy - b.ry, b.cx + b.rx, b.cy + b.ry)
-                val cr = b.ry
-                canvas.drawRoundRect(tmpRect, cr, cr, fillPaint)
-                canvas.drawRoundRect(tmpRect, cr, cr, strokePaint)
+                canvas.drawRoundRect(tmpRect, b.ry, b.ry, fillPaint)
+                canvas.drawRoundRect(tmpRect, b.ry, b.ry, if (editMode) editDashPaint else strokePaint)
                 textPaint.textSize = (b.ry * 0.85f).coerceAtLeast(16f)
             } else {
                 canvas.drawCircle(b.cx, b.cy, b.rx, fillPaint)
-                canvas.drawCircle(b.cx, b.cy, b.rx, strokePaint)
+                canvas.drawCircle(b.cx, b.cy, b.rx, if (editMode) editDashPaint else strokePaint)
                 textPaint.textSize = (b.rx * 0.90f).coerceAtLeast(22f)
             }
             textPaint.color = Color.argb(if (pressed) 255 else (alphaBase + 30).coerceAtMost(245), 255, 255, 255)
@@ -264,7 +399,6 @@ class NativeTouchControllerView(
         val outerLen = dpadRadius * 1.04f
         val bgAlpha = (alphaBase * 0.52f).toInt().coerceIn(40, 155)
 
-        // Subtle center hub
         fillPaint.color = Color.argb((bgAlpha * 0.72f).toInt(), 18, 24, 36)
         canvas.drawCircle(dpadCx, dpadCy, innerGap * 0.88f, fillPaint)
         strokePaint.strokeWidth = 1.4f
@@ -283,9 +417,7 @@ class NativeTouchControllerView(
             textPaint.textSize = (armW * 0.92f).coerceAtLeast(16f)
             textPaint.color = Color.argb(if (pressed) 255 else (alphaBase * 0.88f).toInt().coerceIn(80, 220), 235, 244, 255)
             val fm = textPaint.fontMetrics
-            val cx = (left + right) * 0.5f
-            val cy = (top + bottom) * 0.5f - (fm.ascent + fm.descent) * 0.5f
-            canvas.drawText(arrow, cx, cy, textPaint)
+            canvas.drawText(arrow, (left + right) * 0.5f, (top + bottom) * 0.5f - (fm.ascent + fm.descent) * 0.5f, textPaint)
         }
 
         drawPaddle(dpadCx - armW, dpadCy - outerLen, dpadCx + armW, dpadCy - innerGap, "▲", (activeMask and BTN_DPAD_UP) != 0)
@@ -295,47 +427,39 @@ class NativeTouchControllerView(
     }
 
     private fun drawStick(
-        canvas: Canvas,
-        bx: Float,
-        by: Float,
-        dx: Float,
-        dy: Float,
-        label: String,
-        active: Boolean,
-        alphaBase: Int
+        canvas: Canvas, bx: Float, by: Float, dx: Float, dy: Float, label: String, active: Boolean, alphaBase: Int
     ) {
-        fillPaint.color = Color.argb((alphaBase * 0.32f).toInt().coerceIn(28, 105), 14, 18, 28)
+        fillPaint.color = Color.argb((alphaBase * 0.32f).toInt().coerceIn(18, 105), 14, 18, 28)
         canvas.drawCircle(bx, by, stickRadius, fillPaint)
         strokePaint.strokeWidth = if (active) 3f else 1.8f
-        strokePaint.color = Color.argb(if (active) 225 else (alphaBase * 0.60f).toInt().coerceIn(42, 160), 255, 255, 255)
+        strokePaint.color = Color.argb(if (active) 225 else (alphaBase * 0.60f).toInt().coerceIn(28, 160), 255, 255, 255)
         canvas.drawCircle(bx, by, stickRadius, strokePaint)
 
         val tx = bx + dx
         val ty = by + dy
         fillPaint.color = if (active) Color.argb((alphaBase + 40).coerceAtMost(230), 65, 145, 255)
-        else Color.argb((alphaBase * 0.65f).toInt().coerceIn(50, 175), 50, 60, 80)
+        else Color.argb((alphaBase * 0.65f).toInt().coerceIn(32, 175), 50, 60, 80)
         canvas.drawCircle(tx, ty, stickThumbRadius, fillPaint)
         strokePaint.strokeWidth = 1.8f
-        strokePaint.color = Color.argb(if (active) 245 else (alphaBase * 0.70f).toInt().coerceIn(60, 190), 255, 255, 255)
+        strokePaint.color = Color.argb(if (active) 245 else (alphaBase * 0.70f).toInt().coerceIn(36, 190), 255, 255, 255)
         canvas.drawCircle(tx, ty, stickThumbRadius, strokePaint)
 
         textPaint.textSize = (stickThumbRadius * 0.68f).coerceAtLeast(16f)
-        textPaint.color = Color.argb(if (active) 255 else (alphaBase * 0.85f).toInt().coerceIn(70, 210), 235, 242, 255)
+        textPaint.color = Color.argb(if (active) 255 else (alphaBase * 0.85f).toInt().coerceIn(48, 210), 235, 242, 255)
         val fm = textPaint.fontMetrics
         canvas.drawText(label, tx, ty - (fm.ascent + fm.descent) * 0.5f, textPaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (editMode) return handleEditTouch(event)
+
         val action = event.actionMasked
         val actionIndex = event.actionIndex
         var consumedAny = false
 
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                val pid = event.getPointerId(actionIndex)
-                val x = event.getX(actionIndex)
-                val y = event.getY(actionIndex)
-                consumedAny = handlePointerDown(pid, x, y)
+                consumedAny = handlePointerDown(event.getPointerId(actionIndex), event.getX(actionIndex), event.getY(actionIndex))
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until event.pointerCount) {
@@ -343,32 +467,73 @@ class NativeTouchControllerView(
                     val x = event.getX(i)
                     val y = event.getY(i)
                     if (pid == leftStickPointerId) {
-                        updateStickOffset(left = true, x, y)
-                        consumedAny = true
+                        updateStickOffset(left = true, x, y); consumedAny = true
                     } else if (pid == rightStickPointerId) {
-                        updateStickOffset(left = false, x, y)
-                        consumedAny = true
+                        updateStickOffset(left = false, x, y); consumedAny = true
                     } else if (pointerDpad.containsKey(pid)) {
-                        pointerDpad[pid] = hitTestDpadBits(x, y)
-                        consumedAny = true
+                        pointerDpad[pid] = hitTestDpadBits(x, y); consumedAny = true
                     }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                val pid = event.getPointerId(actionIndex)
-                consumedAny = releasePointer(pid)
+                consumedAny = releasePointer(event.getPointerId(actionIndex))
             }
             MotionEvent.ACTION_CANCEL -> {
                 resetAllInputs()
                 return true
             }
         }
-
         if (consumedAny) {
             dispatchIfChanged(force = false)
             invalidate()
         }
         return consumedAny || super.onTouchEvent(event)
+    }
+
+    private fun handleEditTouch(event: MotionEvent): Boolean {
+        val x = event.x
+        val y = event.y
+        val w = width.toFloat().coerceAtLeast(1f)
+        val h = height.toFloat().coerceAtLeast(1f)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // Find hit element to drag
+                for (b in buttons) {
+                    val hit = if (b.isPill) {
+                        x in (b.cx - b.rx * 1.2f)..(b.cx + b.rx * 1.2f) && y in (b.cy - b.ry * 1.3f)..(b.cy + b.ry * 1.3f)
+                    } else {
+                        hypot((x - b.cx).toDouble(), (y - b.cy).toDouble()) <= b.rx * 1.25f
+                    }
+                    if (hit) {
+                        draggingId = b.id; dragOffsetX = b.cx - x; dragOffsetY = b.cy - y; tapHaptic(); return true
+                    }
+                }
+                if (hypot((x - dpadCx).toDouble(), (y - dpadCy).toDouble()) <= dpadRadius * 1.2f) {
+                    draggingId = "DPAD"; dragOffsetX = dpadCx - x; dragOffsetY = dpadCy - y; tapHaptic(); return true
+                }
+                if (hypot((x - leftStickHomeX).toDouble(), (y - leftStickHomeY).toDouble()) <= stickRadius * 1.2f) {
+                    draggingId = "STICK_L"; dragOffsetX = leftStickHomeX - x; dragOffsetY = leftStickHomeY - y; tapHaptic(); return true
+                }
+                if (hypot((x - rightStickHomeX).toDouble(), (y - rightStickHomeY).toDouble()) <= stickRadius * 1.2f) {
+                    draggingId = "STICK_R"; dragOffsetX = rightStickHomeX - x; dragOffsetY = rightStickHomeY - y; tapHaptic(); return true
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val id = draggingId ?: return true
+                val nx = ((x + dragOffsetX) / w).coerceIn(0.04f, 0.96f)
+                val ny = ((y + dragOffsetY) / h).coerceIn(0.07f, 0.95f)
+                customPos[id] = nx to ny
+                layoutControls(w, h)
+                invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (draggingId != null) {
+                    draggingId = null
+                    onLayoutSaved(exportLayoutJson())
+                }
+            }
+        }
+        return true
     }
 
     private fun handlePointerDown(pid: Int, x: Float, y: Float): Boolean {
@@ -380,11 +545,7 @@ class NativeTouchControllerView(
                 hypot((x - b.cx).toDouble(), (y - b.cy).toDouble()) <= b.rx * 1.24f
             }
             if (hit) {
-                if (b.isTrigger) {
-                    pointerTriggers[pid] = if (b.isLeftTrigger) 1 else 2
-                } else {
-                    pointerButtons[pid] = b.bit
-                }
+                if (b.isTrigger) pointerTriggers[pid] = if (b.isLeftTrigger) 1 else 2 else pointerButtons[pid] = b.bit
                 tapHaptic()
                 return true
             }
@@ -397,20 +558,34 @@ class NativeTouchControllerView(
             return true
         }
 
-        if (leftStickPointerId == -1 && hypot((x - leftStickBaseX).toDouble(), (y - leftStickBaseY).toDouble()) <= stickRadius * 1.32f) {
-            leftStickPointerId = pid
-            updateStickOffset(left = true, x, y)
-            tapHaptic()
-            return true
+        // Fixed or Dynamic Analog Stick
+        if (dynamicAnalog) {
+            if (x < width * 0.48f && leftStickPointerId == -1) {
+                leftStickPointerId = pid
+                leftStickBaseX = x
+                leftStickBaseY = y
+                leftStickDx = 0f
+                leftStickDy = 0f
+                tapHaptic()
+                return true
+            }
+            if (x >= width * 0.52f && rightStickPointerId == -1) {
+                rightStickPointerId = pid
+                rightStickBaseX = x
+                rightStickBaseY = y
+                rightStickDx = 0f
+                rightStickDy = 0f
+                tapHaptic()
+                return true
+            }
+        } else {
+            if (leftStickPointerId == -1 && hypot((x - leftStickBaseX).toDouble(), (y - leftStickBaseY).toDouble()) <= stickRadius * 1.32f) {
+                leftStickPointerId = pid; updateStickOffset(left = true, x, y); tapHaptic(); return true
+            }
+            if (rightStickPointerId == -1 && hypot((x - rightStickBaseX).toDouble(), (y - rightStickBaseY).toDouble()) <= stickRadius * 1.32f) {
+                rightStickPointerId = pid; updateStickOffset(left = false, x, y); tapHaptic(); return true
+            }
         }
-
-        if (rightStickPointerId == -1 && hypot((x - rightStickBaseX).toDouble(), (y - rightStickBaseY).toDouble()) <= stickRadius * 1.32f) {
-            rightStickPointerId = pid
-            updateStickOffset(left = false, x, y)
-            tapHaptic()
-            return true
-        }
-
         return false
     }
 
@@ -420,15 +595,13 @@ class NativeTouchControllerView(
         if (pointerTriggers.remove(pid) != null) changed = true
         if (pointerDpad.remove(pid) != null) changed = true
         if (pid == leftStickPointerId) {
-            leftStickPointerId = -1
-            leftStickDx = 0f
-            leftStickDy = 0f
+            leftStickPointerId = -1; leftStickDx = 0f; leftStickDy = 0f
+            leftStickBaseX = leftStickHomeX; leftStickBaseY = leftStickHomeY
             changed = true
         }
         if (pid == rightStickPointerId) {
-            rightStickPointerId = -1
-            rightStickDx = 0f
-            rightStickDy = 0f
+            rightStickPointerId = -1; rightStickDx = 0f; rightStickDy = 0f
+            rightStickBaseX = rightStickHomeX; rightStickBaseY = rightStickHomeY
             changed = true
         }
         return changed
@@ -442,13 +615,8 @@ class NativeTouchControllerView(
         val dist = hypot(rawDx.toDouble(), rawDy.toDouble()).toFloat()
         val maxD = stickRadius * 0.85f
         val scale = if (dist > maxD && dist > 0f) maxD / dist else 1f
-        if (left) {
-            leftStickDx = rawDx * scale
-            leftStickDy = rawDy * scale
-        } else {
-            rightStickDx = rawDx * scale
-            rightStickDy = rawDy * scale
-        }
+        if (left) { leftStickDx = rawDx * scale; leftStickDy = rawDy * scale }
+        else { rightStickDx = rawDx * scale; rightStickDy = rawDy * scale }
     }
 
     private fun hitTestDpadBits(x: Float, y: Float): Int {
@@ -485,25 +653,14 @@ class NativeTouchControllerView(
         val ry = -axisToInt16(rightStickDy)
         val lt = if (pointerTriggers.values.any { it == 1 }) 65535 else 0
         val rt = if (pointerTriggers.values.any { it == 2 }) 65535 else 0
-
-        if (!force && mask == lastMask && lx == lastLx && ly == lastLy && rx == lastRx && ry == lastRy && lt == lastLt && rt == lastRt) {
-            return
-        }
-        lastMask = mask
-        lastLx = lx
-        lastLy = ly
-        lastRx = rx
-        lastRy = ry
-        lastLt = lt
-        lastRt = rt
+        if (!force && mask == lastMask && lx == lastLx && ly == lastLy && rx == lastRx && ry == lastRy && lt == lastLt && rt == lastRt) return
+        lastMask = mask; lastLx = lx; lastLy = ly; lastRx = rx; lastRy = ry; lastLt = lt; lastRt = rt
         onStateChanged(mask, lx, ly, rx, ry, lt, rt)
     }
 
     private fun tapHaptic() {
         if (!hapticEnabled) return
-        try {
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        } catch (_: Exception) {}
+        try { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) } catch (_: Exception) {}
     }
 
     private fun withAlpha(color: Int, alpha: Int): Int =

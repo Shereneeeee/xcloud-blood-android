@@ -22,7 +22,9 @@ class InStreamControlPanel(
     private val onClose: () -> Unit,
     private val onUpdateSettings: (StreamSettings) -> Unit,
     private val onToggleTouch: (Boolean) -> Unit,
-    private val onTouchConfigChanged: (opacity: Int, scale: Int, haptic: Boolean) -> Unit,
+    private val onTouchConfigChanged: (opacity: Int, scale: Int, haptic: Boolean, dynamicAnalog: Boolean) -> Unit,
+    private val onEnterEditLayout: () -> Unit,
+    private val onResetLayout: () -> Unit,
     private val onAspectChanged: (String) -> Unit,
     private val onColorPresetChanged: (String) -> Unit,
     private val onStatsHudToggled: (Boolean) -> Unit,
@@ -352,10 +354,32 @@ class InStreamControlPanel(
             ) {
                 currentSettings = currentSettings.copy(hapticEnabled = !currentSettings.hapticEnabled)
                 onUpdateSettings(currentSettings)
-                onTouchConfigChanged(currentSettings.touchOpacity, currentSettings.touchScale, currentSettings.hapticEnabled)
+                onTouchConfigChanged(currentSettings.touchOpacity, currentSettings.touchScale, currentSettings.hapticEnabled, currentSettings.dynamicAnalog)
                 renderBody()
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
             addView(r)
+
+            val r2 = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(8), 0, 0)
+            }
+            r2.addView(mkActionButton(
+                "Dynamic Analog: ${if (currentSettings.dynamicAnalog) "ON" else "OFF"}",
+                if (currentSettings.dynamicAnalog) "#443B82F6" else "#22FFFFFF"
+            ) {
+                currentSettings = currentSettings.copy(dynamicAnalog = !currentSettings.dynamicAnalog)
+                onUpdateSettings(currentSettings)
+                onTouchConfigChanged(currentSettings.touchOpacity, currentSettings.touchScale, currentSettings.hapticEnabled, currentSettings.dynamicAnalog)
+                renderBody()
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            r2.addView(mkActionButton("Edit Posisi Layout", "#55F59E0B") {
+                onClose()
+                onEnterEditLayout()
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+            r2.addView(mkActionButton("Reset Layout", "#44EF4444") {
+                onResetLayout()
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+            addView(r2)
         }
 
         buildSection(col, "Transparansi (Opacity)") {
@@ -366,7 +390,7 @@ class InStreamControlPanel(
             ) { v ->
                 currentSettings = currentSettings.copy(touchOpacity = v.toIntOrNull() ?: 70)
                 onUpdateSettings(currentSettings)
-                onTouchConfigChanged(currentSettings.touchOpacity, currentSettings.touchScale, currentSettings.hapticEnabled)
+                onTouchConfigChanged(currentSettings.touchOpacity, currentSettings.touchScale, currentSettings.hapticEnabled, currentSettings.dynamicAnalog)
             }
         }
 
@@ -378,7 +402,7 @@ class InStreamControlPanel(
             ) { v ->
                 currentSettings = currentSettings.copy(touchScale = v.toIntOrNull() ?: 100)
                 onUpdateSettings(currentSettings)
-                onTouchConfigChanged(currentSettings.touchOpacity, currentSettings.touchScale, currentSettings.hapticEnabled)
+                onTouchConfigChanged(currentSettings.touchOpacity, currentSettings.touchScale, currentSettings.hapticEnabled, currentSettings.dynamicAnalog)
             }
         }
 

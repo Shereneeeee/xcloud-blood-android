@@ -96,8 +96,19 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
     }
 
     fun saveTransferToken(token: String) {
-        prefs().edit().putString("transfer_token", token).commit()
+        prefs().edit()
+            .putString("transfer_token", token)
+            .putLong("transfer_token_ts", System.currentTimeMillis())
+            .commit()
         AppLogger.i(tag, "Transfer token saved (len=${token.length})")
+    }
+
+    fun isTokenRefreshNeeded(maxAgeMs: Long = 30L * 60L * 1000L): Boolean {
+        val p = prefs()
+        val tt = p.getString("transfer_token", "").orEmpty()
+        val ts = p.getLong("transfer_token_ts", 0L)
+        if (tt.isBlank() || ts <= 0L) return true
+        return (System.currentTimeMillis() - ts) > maxAgeMs
     }
 
     fun clearAuth() {

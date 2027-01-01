@@ -96,6 +96,8 @@ class MainActivity : AppCompatActivity() {
     private var activeTouchController: NativeTouchControllerView? = null
     private var activeInStreamPanel: InStreamControlPanel? = null
     private var latestStreamStats: StreamStats = StreamStats()
+    private var pendingAutoRetryGame: XCloudGameItem? = null
+    private var autoTokenRefreshInFlight = false
     private var fallbackVeilRunnable: Runnable? = null
     private lateinit var homePillBtn: TextView
     private var inOAuthLoginMode = false
@@ -489,7 +491,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta22"
+            override fun getAppVersion(): String = "8.0.0-beta23"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
@@ -723,6 +725,16 @@ class MainActivity : AppCompatActivity() {
             val st = authManager.exchangeOAuthTokenForGssv(accessToken, ip)
             runOnUiThread {
                 AppLogger.i("XboxAuthManager", "OAuth exchange done: signedIn=${st.signedIn} offering=${st.offeringId} region=${st.activeRegion} status=${st.statusText}")
+                val retryGame = pendingAutoRetryGame
+                if (st.signedIn && retryGame != null) {
+                    pendingAutoRetryGame = null
+                    autoTokenRefreshInFlight = false
+                    Toast.makeText(this, "Token diperbarui otomatis — melanjutkan ${retryGame.title}...", Toast.LENGTH_SHORT).show()
+                    launchGameInStreamStage(retryGame)
+                    return@runOnUiThread
+                }
+                autoTokenRefreshInFlight = false
+                pendingAutoRetryGame = null
                 if (st.signedIn) {
                     Toast.makeText(this, "Login Native berhasil: ${st.gamertag} (${st.offeringId})", Toast.LENGTH_LONG).show()
                 } else {
@@ -924,6 +936,22 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onStreamFailed(reason: String) {
                     AppLogger.e("XboxStreamClient", "[GAGAL] ${game.title}: $reason")
+                    val isTokenExpired = reason.contains("MsaVeto", true) ||
+                        reason.contains("UserNeedsToSignInAgainWithMSA", true) ||
+                        reason.contains("Expired token", true)
+                    if (isTokenExpired && !autoTokenRefreshInFlight) {
+                        autoTokenRefreshInFlight = true
+                        pendingAutoRetryGame = game
+                        launchOverlay.updateStage("SESSION", "Token kedaluwarsa — memperbarui otomatis di latar belakang...")
+                        AppLogger.i("XboxAuthManager", "Auto-refreshing expired OAuth & TRANSFER_TOKEN silently...")
+                        webView.settings.userAgentString = resolveUserAgent("edge")
+                        inOAuthLoginMode = true
+                        inOAuthTransferMode = false
+                        webView.loadUrl(XboxAuthManager.buildOAuthLoginUrl())
+                        return
+                    }
+                    autoTokenRefreshInFlight = false
+                    pendingAutoRetryGame = null
                     nativeStreamStatusTv.text = "GAGAL • ${game.title}"
                     nativeStreamMetaTv.text = "$reason"
                     launchOverlay.updateStage("GAGAL", reason)
@@ -949,11 +977,19 @@ class MainActivity : AppCompatActivity() {
         )
         activeStreamClient = client
 
-        val touchCtrl = NativeTouchControllerView(this) { mask, lx, ly, rx, ry, lt, rt ->
-            client.updateGamepadState(mask, lx, ly, rx, ry, lt, rt)
-        }.apply {
-            applyConfig(cfg.touchOpacity, cfg.touchScale, cfg.hapticEnabled)
-            visibility = View.GONE // muncul halus begitu stream terhubung
+        val touchCtrl = NativeTouchControllerView(
+            this,
+            onStateChanged = { mask, lx, ly, rx, ry, lt, rt ->
+                client.updateGamepadState(mask, lx, ly, rx, ry, lt, rt)
+            },
+            onLayoutSaved = { json ->
+                cfg = cfg.copy(touchLayoutJson = json)
+                StreamSettings.save(this@MainActivity, profilePrefsName(), cfg)
+            }
+        ).apply {
+            importLayoutJson(cfg.touchLayoutJson)
+            applyConfig(cfg.touchOpacity, cfg.touchScale, cfg.hapticEnabled, cfg.dynamicAnalog)
+            visibility = View.GONE
         }
         touchCtrlRef = touchCtrl
         activeTouchController = touchCtrl
@@ -983,8 +1019,16 @@ class MainActivity : AppCompatActivity() {
             onToggleTouch = { enabled ->
                 touchCtrl.visibility = if (enabled) View.VISIBLE else View.GONE
             },
-            onTouchConfigChanged = { opacity, scale, haptic ->
-                touchCtrl.applyConfig(opacity, scale, haptic)
+            onTouchConfigChanged = { opacity, scale, haptic, dynAnalog ->
+                touchCtrl.applyConfig(opacity, scale, haptic, dynAnalog)
+            },
+            onEnterEditLayout = {
+                touchCtrl.visibility = View.VISIBLE
+                touchCtrl.setEditMode(true)
+            },
+            onResetLayout = {
+                touchCtrl.resetLayout()
+                Toast.makeText(this@MainActivity, "Layout kontrol di-reset ke default", Toast.LENGTH_SHORT).show()
             },
             onAspectChanged = { mode ->
                 applyAspectToRenderer(mode)
@@ -3123,6 +3167,12 @@ class MainActivity : AppCompatActivity() {
                 exitNativeStream(returnToHome = true)
                 return
             }
+            val tc = activeTouchController
+            if (tc != null && tc.editMode) {
+                tc.setEditMode(false)
+                Toast.makeText(this, "Posisi layout kontrol tersimpan!", Toast.LENGTH_SHORT).show()
+                return
+            }
             val panel = activeInStreamPanel
             if (panel != null) {
                 if (panel.visibility == View.VISIBLE) {
@@ -3145,7 +3195,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta22"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta23"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
