@@ -805,17 +805,20 @@ class NativeShellStage(
             val servers = listOf(
                 "" to "Auto (Default)",
                 "sia" to "South India (sia)",
-                "kor" to "Korea (kor)",
-                "jpn" to "Japan (jpn)",
-                "aue" to "Australia East (aue)",
+                "ckr" to "Korea Central (ckr)",
+                "ejp" to "Japan East (ejp)",
+                "eau" to "Australia East (eau)",
+                "seau" to "Australia SE (seau)",
                 "weu" to "West Europe (weu)",
                 "uks" to "UK South (uks)",
                 "eus" to "East US (eus)",
                 "eus2" to "East US 2 (eus2)",
                 "wus" to "West US (wus)",
                 "wus2" to "West US 2 (wus2)",
+                "ncus" to "North Central US (ncus)",
                 "scus" to "South Central US (scus)",
-                "brs" to "Brazil South (brs)"
+                "brs" to "Brazil South (brs)",
+                "mxc" to "Mexico Central (mxc)"
             )
             val hsSrv = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
             val rowSrv = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }

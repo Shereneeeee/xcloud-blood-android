@@ -170,9 +170,15 @@ class XboxStreamClient(
     private var iceFlushScheduled = false
 
     private fun resolveBaseHost(savedUri: String, regionName: String): String {
-        val overrideSub = streamSettings.serverHostOverride.trim().lowercase()
-        if (overrideSub.isNotBlank()) {
-            return "https://$overrideSub.core.gssv-play-prod.xboxlive.com"
+        val rawOverride = streamSettings.serverHostOverride.trim().lowercase()
+        if (rawOverride.isNotBlank()) {
+            val mapped = when (rawOverride) {
+                "kor" -> "ckr"
+                "jpn" -> "ejp"
+                "aue" -> "eau"
+                else -> rawOverride
+            }
+            return "https://$mapped.core.gssv-play-prod.xboxlive.com"
         }
         val raw = savedUri.trim().trimEnd('/')
         if (raw.startsWith("https://") && raw.contains(".gssv-play-prod.xboxlive.com")) {
@@ -182,9 +188,11 @@ class XboxStreamClient(
         val sub = when {
             regionKey.contains("SOUTHINDIA") -> "sia"
             regionKey.contains("INDIA") || regionKey.contains("SOUTHEAST") || regionKey.contains("SINGAPORE") || regionKey.contains("ASIA") -> "sia"
-            regionKey.contains("KOREA") -> "kor"
-            regionKey.contains("JAPAN") -> "jpn"
-            regionKey.contains("AUSTRALIA") -> "aue"
+            regionKey.contains("KOREA") -> "ckr"
+            regionKey.contains("JAPAN") -> "ejp"
+            regionKey.contains("AUSTRALIASOUTHEAST") -> "seau"
+            regionKey.contains("AUSTRALIA") -> "eau"
+            regionKey.contains("MEXICO") -> "mxc"
             regionKey.contains("WESTUS2") -> "wus2"
             regionKey.contains("WESTUS") -> "wus"
             regionKey.contains("EASTUS2") -> "eus2"
@@ -195,7 +203,7 @@ class XboxStreamClient(
             regionKey.contains("NORTHEUROPE") -> "neu"
             regionKey.contains("UK") -> "uks"
             regionKey.contains("BRAZIL") -> "brs"
-            else -> "jpn"
+            else -> "ejp"
         }
         return "https://$sub.core.gssv-play-prod.xboxlive.com"
     }
