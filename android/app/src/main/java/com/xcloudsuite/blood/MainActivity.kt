@@ -3552,7 +3552,7 @@ class FluidAuroraView(context: Context) : View(context) {
             "https://i.redd.it/hml1juqsw4ad1.png",
             "https://i.redd.it/1aqyf6uywlf21.jpg"
         ),
-        emptyArray(),
+        emptyArray<String>(),
         arrayOf(
             "https://i.ebayimg.com/images/g/s9sAAeSwU8Fpp3u3/s-l1200.jpg",
             "https://i.redd.it/l41y2gm8nxd21.png"
@@ -3666,7 +3666,7 @@ class FluidAuroraView(context: Context) : View(context) {
                 }
 
                 var loadedCount = 0
-                for ((pIdx, url) in targetList.withIndex()) {
+                for (url in targetList) {
                     if (loadedCount >= 10) break
                     val hash = kotlin.math.abs(url.hashCode()).toString(16)
                     val f = java.io.File(cacheDir, "r${rowIdx}_$hash.img")
