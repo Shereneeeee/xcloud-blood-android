@@ -892,7 +892,7 @@ class XboxStreamClient(
                                 put("container", "webm")
                             })
                             put("numChannels", 1)
-                            put("sampleRateHz", 24000)
+                            put("sampleFrequencyHz", 24000)
                         })
                         put("chat", JSONObject().apply { put("minVersion", 1); put("maxVersion", 1) })
                         put("control", JSONObject().apply { put("minVersion", 1); put("maxVersion", 3) })
@@ -923,6 +923,10 @@ class XboxStreamClient(
                             }
                             val s = obj?.optString("sdp")
                             if (!s.isNullOrBlank()) {
+                                AppLogger.i(
+                                    tag,
+                                    "SDP answer negotiated: status=${obj.optString("status")} chat=${obj.opt("chat")} control=${obj.opt("control")} input=${obj.opt("input")} message=${obj.opt("message")}"
+                                )
                                 answerSdp = s
                                 break
                             }
