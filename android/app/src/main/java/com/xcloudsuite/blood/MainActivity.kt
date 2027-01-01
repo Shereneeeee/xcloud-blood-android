@@ -525,7 +525,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta28"
+            override fun getAppVersion(): String = "8.0.0-beta29"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
@@ -3395,7 +3395,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta28"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta29"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -3721,6 +3721,11 @@ class FluidAuroraView(context: Context) : View(context) {
             "cybergrid" -> drawCyberGridTheme(canvas, w, h)
             "starfield" -> drawStarfieldTheme(canvas, w, h)
             "ember" -> drawEmberTheme(canvas, w, h)
+            "pixel" -> drawPixelTheme(canvas, w, h)
+            "comic" -> drawComicTheme(canvas, w, h)
+            "manga" -> drawMangaTheme(canvas, w, h)
+            "cute" -> drawCuteTheme(canvas, w, h)
+            "sakura" -> drawSakuraTheme(canvas, w, h)
             else -> {
         // 1. Base vertical-diagonal gradient
         bgPaint.shader = LinearGradient(
@@ -3998,6 +4003,235 @@ class FluidAuroraView(context: Context) : View(context) {
             ribbonPath.lineTo(ex - r * 0.85f, ey)
             ribbonPath.close()
             canvas.drawPath(ribbonPath, themePaint)
+        }
+    }
+
+    private fun drawPixelTheme(canvas: Canvas, w: Float, h: Float) {
+        bgPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(Color.parseColor("#0D0A29"), Color.parseColor("#1D1347"), Color.parseColor("#16213E")),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        val cell = (kotlin.math.min(w, h) / 26f).coerceAtLeast(10f)
+        // Pixel stars blinking
+        for (i in 0 until 24) {
+            val sx = ((i * 3.71f) % 1f) * w
+            val sy = ((i * 1.93f) % 0.62f) * h
+            val blink = if (((phase * 3.2f + i) % 2f) > 0.7f) 210 else 80
+            val qx = (sx / cell).toInt() * cell
+            val qy = (sy / cell).toInt() * cell
+            themePaint.color = if (i % 4 == 0) Color.argb(blink, 253, 224, 71) else Color.argb(blink, 224, 231, 255)
+            canvas.drawRect(qx, qy, qx + cell * 0.45f, qy + cell * 0.45f, themePaint)
+        }
+        // Pixel moon
+        val mx = w * 0.80f; val my = h * 0.14f
+        themePaint.color = Color.parseColor("#44FDE047")
+        canvas.drawRect(mx - cell * 0.5f, my - cell * 0.5f, mx + cell * 2.5f, my + cell * 2.5f, themePaint)
+        themePaint.color = Color.parseColor("#FFFDE047")
+        canvas.drawRect(mx, my, mx + cell * 2f, my + cell * 2f, themePaint)
+        // Drifting blocky pixel clouds
+        for (cIdx in 0 until 4) {
+            val cx = (((phase * (0.04f + cIdx * 0.015f)) + cIdx * 0.28f) % 1.25f - 0.12f) * w
+            val cy = h * (0.20f + cIdx * 0.11f)
+            themePaint.color = Color.argb(48 + cIdx * 12, 165, 180, 252)
+            canvas.drawRect(cx, cy, cx + cell * 4.5f, cy + cell, themePaint)
+            canvas.drawRect(cx + cell, cy - cell * 0.75f, cx + cell * 3.5f, cy, themePaint)
+        }
+        // Stepped 8-bit pixel hills scrolling subtly
+        val cols = (w / cell).toInt() + 2
+        val hillShift = (phase * 1.4f).toInt()
+        for (col in 0 until cols) {
+            val hh = 2 + kotlin.math.abs(((col + hillShift) * 3 + (col + hillShift) / 3) % 4)
+            val x = col * cell
+            themePaint.color = if (col % 2 == 0) Color.parseColor("#5522C55E") else Color.parseColor("#4416A34A")
+            canvas.drawRect(x, h - hh * cell, x + cell + 1f, h, themePaint)
+        }
+    }
+
+    private fun drawComicTheme(canvas: Canvas, w: Float, h: Float) {
+        bgPaint.shader = LinearGradient(
+            0f, 0f, w, h,
+            intArrayOf(Color.parseColor("#111033"), Color.parseColor("#1E1B4B"), Color.parseColor("#2E1065")),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        val cx = w * 0.5f; val cy = h * 0.48f
+        val maxR = kotlin.math.max(w, h) * 0.85f
+        val wedges = 14
+        val rot = phase * 0.14f
+        for (i in 0 until wedges) {
+            val a1 = rot + i * (6.28318f / wedges)
+            val a2 = a1 + (6.28318f / wedges) * 0.42f
+            themePaint.color = when (i % 3) {
+                0 -> Color.parseColor("#22FACC15")
+                1 -> Color.parseColor("#22EF4444")
+                else -> Color.parseColor("#1C38BDF8")
+            }
+            ribbonPath.reset()
+            ribbonPath.moveTo(cx, cy)
+            ribbonPath.lineTo(cx + cos(a1) * maxR, cy + sin(a1) * maxR)
+            ribbonPath.lineTo(cx + cos(a2) * maxR, cy + sin(a2) * maxR)
+            ribbonPath.close()
+            canvas.drawPath(ribbonPath, themePaint)
+        }
+        // Subtle Ben-Day halftone dot matrix
+        val step = (kotlin.math.min(w, h) / 14f).coerceAtLeast(28f)
+        val dotR = 2.4f * resources.displayMetrics.density * 0.6f
+        themePaint.color = Color.argb(46, 250, 204, 21)
+        var y = step * 0.5f
+        while (y < h) {
+            var x = step * 0.5f
+            while (x < w) {
+                canvas.drawCircle(x, y, dotR, themePaint)
+                x += step
+            }
+            y += step
+        }
+        // Bold comic frame accent
+        val d = resources.displayMetrics.density
+        themePaint.style = Paint.Style.STROKE
+        themePaint.strokeWidth = 3f * d
+        themePaint.color = Color.parseColor("#44FACC15")
+        canvas.drawRect(6f * d, 6f * d, w - 6f * d, h - 6f * d, themePaint)
+        themePaint.style = Paint.Style.FILL
+    }
+
+    private fun drawMangaTheme(canvas: Canvas, w: Float, h: Float) {
+        bgPaint.shader = LinearGradient(
+            0f, 0f, w, h,
+            intArrayOf(Color.parseColor("#0A0A0C"), Color.parseColor("#17171B"), Color.parseColor("#0E0E11")),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        val cx = w * 0.5f; val cy = h * 0.48f
+        val innerR = kotlin.math.min(w, h) * 0.34f
+        val outerR = kotlin.math.max(w, h) * 0.85f
+        // Screentone dot bands on left & right edges
+        val step = (kotlin.math.min(w, h) / 18f).coerceAtLeast(20f)
+        themePaint.color = Color.argb(44, 244, 244, 245)
+        var y = step * 0.5f
+        while (y < h) {
+            var x = step * 0.5f
+            while (x < w) {
+                val distNorm = kotlin.math.abs(x - cx) / (w * 0.5f)
+                if (distNorm > 0.55f) {
+                    canvas.drawCircle(x, y, (distNorm * 3.1f), themePaint)
+                }
+                x += step
+            }
+            y += step
+        }
+        // Dramatic manga speed/focus lines pulsing gently
+        themePaint.style = Paint.Style.STROKE
+        for (i in 0 until 42) {
+            val a = i * (6.28318f / 42f) + sin(phase * 1.6f + i) * 0.015f
+            val jitter = ((i * 19 + (phase * 6f).toInt()) % 11) / 11f
+            val rStart = innerR * (0.85f + jitter * 0.45f)
+            themePaint.strokeWidth = (1.1f + (i % 3) * 0.95f) * resources.displayMetrics.density * 0.55f
+            themePaint.color = if (i % 4 == 0) Color.argb(95, 250, 250, 250) else Color.argb(48, 161, 161, 170)
+            canvas.drawLine(
+                cx + cos(a) * rStart, cy + sin(a) * rStart,
+                cx + cos(a) * outerR, cy + sin(a) * outerR,
+                themePaint
+            )
+        }
+        themePaint.style = Paint.Style.FILL
+    }
+
+    private fun drawCuteTheme(canvas: Canvas, w: Float, h: Float) {
+        bgPaint.shader = LinearGradient(
+            0f, 0f, w, h,
+            intArrayOf(Color.parseColor("#2E1047"), Color.parseColor("#541D4F"), Color.parseColor("#231942")),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        // Soft glowing pastel clouds/blobs
+        blobPaint.shader = RadialGradient(
+            w * 0.25f, h * 0.30f, h * 0.52f,
+            intArrayOf(Color.parseColor("#44F9A8D4"), Color.TRANSPARENT),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(w * 0.25f, h * 0.30f, h * 0.52f, blobPaint)
+        blobPaint.shader = RadialGradient(
+            w * 0.78f, h * 0.68f, h * 0.56f,
+            intArrayOf(Color.parseColor("#44C4B5FD"), Color.TRANSPARENT),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(w * 0.78f, h * 0.68f, h * 0.56f, blobPaint)
+
+        val d = resources.displayMetrics.density
+        // Floating pastel hearts
+        for (i in 0 until 14) {
+            val baseX = ((i * 0.29f + 0.08f) % 1f) * w + sin(phase * 1.1f + i) * 18f * d
+            val rise = ((phase * (0.08f + (i % 3) * 0.03f)) + i * 0.19f) % 1f
+            val y = h * (1.08f - rise * 1.18f)
+            val r = (5.5f + (i % 3) * 2.2f) * d
+            val a = (sin(rise * 3.14159f) * 175f).toInt().coerceIn(0, 195)
+            themePaint.color = if (i % 2 == 0) Color.argb(a, 244, 114, 182) else Color.argb(a, 252, 231, 243)
+            canvas.drawCircle(baseX - r * 0.45f, y - r * 0.25f, r * 0.52f, themePaint)
+            canvas.drawCircle(baseX + r * 0.45f, y - r * 0.25f, r * 0.52f, themePaint)
+            ribbonPath.reset()
+            ribbonPath.moveTo(baseX - r * 0.92f, y)
+            ribbonPath.lineTo(baseX, y + r * 1.05f)
+            ribbonPath.lineTo(baseX + r * 0.92f, y)
+            ribbonPath.close()
+            canvas.drawPath(ribbonPath, themePaint)
+        }
+        // Soft bouncing bubbles
+        for (i in 0 until 10) {
+            val bx = ((i * 0.41f + 0.15f) % 1f) * w
+            val by = ((phase * (0.05f + (i % 2) * 0.02f) + i * 0.23f) % 1f) * h
+            themePaint.color = Color.argb(45, 255, 255, 255)
+            canvas.drawCircle(bx, by, (10f + (i % 4) * 5f) * d, themePaint)
+        }
+    }
+
+    private fun drawSakuraTheme(canvas: Canvas, w: Float, h: Float) {
+        bgPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(Color.parseColor("#1D0E26"), Color.parseColor("#3B1836"), Color.parseColor("#1A1024")),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+        // Moonlit soft sakura halo
+        val mx = w * 0.80f; val my = h * 0.24f
+        val mr = kotlin.math.min(w, h) * 0.14f
+        blobPaint.shader = RadialGradient(
+            mx, my, mr * 2.6f,
+            intArrayOf(Color.parseColor("#44FCE7F3"), Color.parseColor("#22F472B6"), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(mx, my, mr * 2.6f, blobPaint)
+        themePaint.color = Color.parseColor("#CCFDF2F8")
+        canvas.drawCircle(mx, my, mr * 0.65f, themePaint)
+
+        // Gentle falling & rotating cherry blossom petals
+        val d = resources.displayMetrics.density
+        for (i in 0 until 28) {
+            val fall = ((phase * (0.11f + (i % 4) * 0.03f)) + (i * 0.17f)) % 1f
+            val driftX = ((i * 0.37f) + fall * 0.26f + sin(phase * 1.4f + i) * 0.04f) % 1.15f - 0.08f
+            val px = driftX * w
+            val py = (fall * 1.16f - 0.08f) * h
+            val rx = (5.5f + (i % 3) * 2.4f) * d
+            val ry = rx * 0.52f
+            val a = (sin(fall * 3.14159f) * 205f).toInt().coerceIn(0, 220)
+            canvas.save()
+            canvas.translate(px, py)
+            canvas.rotate((phase * 48f + i * 33f) % 360f)
+            themePaint.color = if (i % 3 == 0) Color.argb(a, 249, 168, 212) else if (i % 3 == 1) Color.argb(a, 251, 207, 232) else Color.argb(a, 253, 242, 248)
+            canvas.drawOval(-rx, -ry, rx, ry, themePaint)
+            canvas.restore()
         }
     }
 

@@ -417,6 +417,126 @@ class NativeShellStage(
                         c.drawPath(path, p)
                     }
                 }
+                "pixel" -> {
+                    p.shader = LinearGradient(0f, 0f, 0f, h, Color.parseColor("#111033"), Color.parseColor("#2A1B54"), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, p)
+                    p.shader = null
+                    // Blocky pixel horizon hills
+                    p.color = Color.parseColor("#FF22C55E")
+                    val blk = (h / 9f).coerceAtLeast(4f)
+                    val heights = intArrayOf(2, 3, 3, 4, 3, 2, 3, 4, 3, 2, 2, 3)
+                    for (i in heights.indices) {
+                        val bx = i * (w / heights.size)
+                        c.drawRect(bx, h - heights[i] * blk * 0.65f, bx + (w / heights.size) + 1f, h, p)
+                    }
+                    // Pixel moon + stars
+                    p.color = Color.parseColor("#FFFDE047")
+                    c.drawRect(w * 0.72f, h * 0.14f, w * 0.72f + blk * 1.4f, h * 0.14f + blk * 1.4f, p)
+                    p.color = Color.parseColor("#FFE0E7FF")
+                    c.drawRect(w * 0.16f, h * 0.22f, w * 0.16f + blk * 0.55f, h * 0.22f + blk * 0.55f, p)
+                    c.drawRect(w * 0.42f, h * 0.16f, w * 0.42f + blk * 0.55f, h * 0.16f + blk * 0.55f, p)
+                    c.drawRect(w * 0.28f, h * 0.36f, w * 0.28f + blk * 0.55f, h * 0.36f + blk * 0.55f, p)
+                    // Pixel cloud
+                    p.color = Color.parseColor("#AA94A3B8")
+                    c.drawRect(w * 0.12f, h * 0.42f, w * 0.36f, h * 0.54f, p)
+                    c.drawRect(w * 0.18f, h * 0.34f, w * 0.30f, h * 0.42f, p)
+                }
+                "comic" -> {
+                    p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#1E1B4B"), Color.parseColor("#312E81"), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, p)
+                    p.shader = null
+                    val cx = w * 0.5f; val cy = h * 0.5f
+                    // Bold pop-art sunburst wedges
+                    for (i in 0 until 8) {
+                        val a1 = i * 0.7854f
+                        val a2 = a1 + 0.34f
+                        p.color = if (i % 2 == 0) Color.parseColor("#55FACC15") else Color.parseColor("#44EF4444")
+                        path.reset()
+                        path.moveTo(cx, cy)
+                        path.lineTo(cx + kotlin.math.cos(a1) * w, cy + kotlin.math.sin(a1) * w)
+                        path.lineTo(cx + kotlin.math.cos(a2) * w, cy + kotlin.math.sin(a2) * w)
+                        path.close()
+                        c.drawPath(path, p)
+                    }
+                    // Halftone dots
+                    p.color = Color.parseColor("#88FDE047")
+                    for (gx in 0..7) for (gy in 0..4) {
+                        c.drawCircle(w * (0.08f + gx * 0.12f), h * (0.14f + gy * 0.18f), 2.1f, p)
+                    }
+                    // Comic ink border
+                    p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = Color.parseColor("#FFFACC15")
+                    c.drawRect(2f, 2f, w - 2f, h - 2f, p)
+                    p.style = Paint.Style.FILL
+                }
+                "manga" -> {
+                    p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#0B0B0D"), Color.parseColor("#232327"), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, p)
+                    p.shader = null
+                    val cx = w * 0.5f; val cy = h * 0.5f
+                    // Screentone corner dots
+                    p.color = Color.parseColor("#44FFFFFF")
+                    for (gx in 0..8) for (gy in 0..4) {
+                        if (gx < 2 || gx > 6) {
+                            c.drawCircle(w * (0.05f + gx * 0.11f), h * (0.12f + gy * 0.19f), 2.0f, p)
+                        }
+                    }
+                    // Dynamic radial focus speed lines
+                    p.strokeWidth = 2.1f
+                    for (i in 0 until 18) {
+                        val a = i * (6.28318f / 18f)
+                        p.color = if (i % 3 == 0) Color.parseColor("#DDE4E4E7") else Color.parseColor("#77A1A1AA")
+                        c.drawLine(
+                            cx + kotlin.math.cos(a) * h * 0.24f, cy + kotlin.math.sin(a) * h * 0.24f,
+                            cx + kotlin.math.cos(a) * w * 0.72f, cy + kotlin.math.sin(a) * w * 0.72f, p
+                        )
+                    }
+                }
+                "cute" -> {
+                    p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#3B1D5E"), Color.parseColor("#6D2856"), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, p)
+                    p.shader = null
+                    // Soft pastel bubbles
+                    p.color = Color.parseColor("#44F9A8D4")
+                    c.drawCircle(w * 0.22f, h * 0.32f, h * 0.22f, p)
+                    p.color = Color.parseColor("#44C4B5FD")
+                    c.drawCircle(w * 0.78f, h * 0.65f, h * 0.26f, p)
+                    // Hearts & sparkles
+                    val hx = floatArrayOf(0.32f, 0.62f, 0.80f, 0.48f)
+                    val hy = floatArrayOf(0.56f, 0.32f, 0.26f, 0.72f)
+                    for (i in hx.indices) {
+                        val x = w * hx[i]; val y = h * hy[i]; val r = 5.5f
+                        p.color = if (i % 2 == 0) Color.parseColor("#FFF472B6") else Color.parseColor("#FFFCE7F3")
+                        c.drawCircle(x - r * 0.45f, y - r * 0.25f, r * 0.52f, p)
+                        c.drawCircle(x + r * 0.45f, y - r * 0.25f, r * 0.52f, p)
+                        path.reset()
+                        path.moveTo(x - r * 0.92f, y)
+                        path.lineTo(x, y + r * 1.05f)
+                        path.lineTo(x + r * 0.92f, y)
+                        path.close()
+                        c.drawPath(path, p)
+                    }
+                }
+                "sakura" -> {
+                    p.shader = LinearGradient(0f, 0f, 0f, h, Color.parseColor("#24112B"), Color.parseColor("#4A1D3D"), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, p)
+                    p.shader = null
+                    // Soft moon
+                    p.color = Color.parseColor("#55FCE7F3")
+                    c.drawCircle(w * 0.78f, h * 0.28f, h * 0.28f, p)
+                    p.color = Color.parseColor("#DDFDF2F8")
+                    c.drawCircle(w * 0.78f, h * 0.28f, h * 0.16f, p)
+                    // Falling sakura petals
+                    val px = floatArrayOf(0.14f, 0.28f, 0.42f, 0.56f, 0.68f, 0.85f, 0.22f, 0.50f, 0.62f)
+                    val py = floatArrayOf(0.24f, 0.58f, 0.34f, 0.68f, 0.42f, 0.72f, 0.76f, 0.22f, 0.54f)
+                    for (i in px.indices) {
+                        c.save()
+                        c.translate(w * px[i], h * py[i])
+                        c.rotate((i * 37f) % 180f)
+                        p.color = if (i % 2 == 0) Color.parseColor("#EEF9A8D4") else Color.parseColor("#DDFBCFE8")
+                        c.drawOval(-6f, -3.2f, 6f, 3.2f, p)
+                        c.restore()
+                    }
+                }
                 else -> {
                     p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#0B162E"), Color.parseColor("#050A14"), Shader.TileMode.CLAMP)
                     c.drawRect(0f, 0f, w, h, p)
@@ -1114,18 +1234,27 @@ class NativeShellStage(
         val curSet = callbacks.getStreamSettings()
         val accentClr = accentColorInt()
 
-        // Group 0: Tema Tampilan (Live Preview 2x2)
-        col.addView(buildSectionCard("Tema Tampilan (Live Preview)") {
+        // Group 0: Tema Tampilan (Live Preview 3x3 — 9 Tema Unik)
+        col.addView(buildSectionCard("Tema Tampilan (Live Preview • 9 Tema)") {
             val themes = listOf(
-                Triple("aurora", "Aurora Fluid", "Gelombang aurora halus + partikel"),
-                Triple("cybergrid", "Cyber Grid 3D", "Grid perspektif neon & synth horizon"),
-                Triple("starfield", "Deep Warp", "Bintang warp 3D di luar angkasa"),
-                Triple("ember", "Crimson Ember", "Bara vulkanik & percikan menyala")
+                Triple("aurora", "Aurora Fluid", "Gelombang aurora + partikel"),
+                Triple("cybergrid", "Cyber Grid 3D", "Grid neon perspektif synth"),
+                Triple("starfield", "Deep Warp", "Bintang warp 3D luar angkasa"),
+                Triple("ember", "Crimson Ember", "Bara vulkanik menyala"),
+                Triple("pixel", "Retro Pixel", "Langit & awan 8-bit kotak"),
+                Triple("comic", "Pop Comic", "Sunburst & halftone pop-art"),
+                Triple("manga", "Ink Manga", "Speedline monokrom dramatis"),
+                Triple("cute", "Pastel Cute", "Hati & gelembung pastel"),
+                Triple("sakura", "Sakura Breeze", "Kelopak sakura malam bulan")
             )
             var idx = 0
             while (idx < themes.size) {
                 val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-                for (c in 0 until 2) {
+                for (c in 0 until 3) {
+                    if (idx >= themes.size) {
+                        row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply { if (c > 0) leftMargin = dp(8) })
+                        continue
+                    }
                     val (tid, tname, tdesc) = themes[idx]
                     val active = (curSet.appTheme == tid)
                     val card = LinearLayout(context).apply {
