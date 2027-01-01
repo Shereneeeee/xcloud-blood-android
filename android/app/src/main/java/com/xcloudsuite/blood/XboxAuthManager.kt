@@ -114,7 +114,12 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
             val xblRes = postJson(
                 "https://user.auth.xboxlive.com/user/authenticate",
                 xblBody,
-                extraHeaders = mapOf("x-xbl-contract-version" to "1")
+                extraHeaders = mapOf(
+                    "x-xbl-contract-version" to "1",
+                    "Cache-Control" to "no-cache",
+                    "Origin" to "https://www.xbox.com",
+                    "Referer" to "https://www.xbox.com/"
+                )
             )
             val xblToken = xblRes.optString("Token")
             if (xblToken.isBlank()) {
@@ -137,7 +142,12 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                 val xstsLiveRes = postJson(
                     "https://xsts.auth.xboxlive.com/xsts/authorize",
                     xstsLiveBody,
-                    extraHeaders = mapOf("x-xbl-contract-version" to "1")
+                    extraHeaders = mapOf(
+                    "x-xbl-contract-version" to "1",
+                    "Cache-Control" to "no-cache",
+                    "Origin" to "https://www.xbox.com",
+                    "Referer" to "https://www.xbox.com/"
+                )
                 )
                 val xui = xstsLiveRes.optJSONObject("DisplayClaims")?.optJSONArray("xui")?.optJSONObject(0)
                 if (xui != null) {
@@ -161,7 +171,12 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
             val xstsGssvRes = postJson(
                 "https://xsts.auth.xboxlive.com/xsts/authorize",
                 xstsGssvBody,
-                extraHeaders = mapOf("x-xbl-contract-version" to "1")
+                extraHeaders = mapOf(
+                    "x-xbl-contract-version" to "1",
+                    "Cache-Control" to "no-cache",
+                    "Origin" to "https://www.xbox.com",
+                    "Referer" to "https://www.xbox.com/"
+                )
             )
             val gssvXstsToken = xstsGssvRes.optString("Token")
             if (gssvXstsToken.isBlank()) {
@@ -169,13 +184,13 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
             }
 
             // Step 4: Try Game Pass Ultimate & F2P offerings with user's region IP + auto fallback supported region IPs (JP / US / KR)
-            val offerings = listOf("xgpuweb", "xgpuwebf2p")
+            val offerings = listOf("xgpuweb", "xgpuwebf2p", "xhome")
             val ipCandidates = buildList {
                 if (forwardedIp.isNotBlank()) add(forwardedIp)
-                add("103.5.140.1")     // Japan (supported xCloud region, low ping from ID)
+                add("103.5.140.1")     // Japan
                 add("211.233.1.1")     // South Korea
                 add("104.244.42.1")    // United States
-                add("")                // Raw direct fallback
+                add("")                // Direct
             }.distinct()
 
             val displayName = gamertag.ifBlank { "Akun Xbox" }
@@ -187,7 +202,11 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
                         val gssvUrl = "https://$offering.gssv-play-prod.xboxlive.com/v2/login/user"
                         val headers = mutableMapOf(
                             "Content-Type" to "application/json",
-                            "x-gs-client-version" to "0.0.1"
+                            "Cache-Control" to "no-store, must-revalidate, no-cache",
+                            "x-gssv-client" to "XboxComBrowser",
+                            "Origin" to "https://www.xbox.com",
+                            "Referer" to "https://www.xbox.com/",
+                            "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
                         )
                         if (ipTry.isNotBlank()) {
                             headers["X-Forwarded-For"] = ipTry
@@ -256,7 +275,7 @@ class XboxAuthManager(private val context: Context, private val profileId: Strin
             }
 
             // Simpan identitas XBL walaupun GSSV menawarkan 403 (mis. akun non-GPU di region terbatas)
-            val fallbackStatus = "Login Xbox berhasil ($displayName), tapi akses GSSV ditolak (403). Coba pilih Region Bypass (Japan/US) di tab Settings."
+            val fallbackStatus = "Login Xbox berhasil ($displayName), tapi GSSV ditolak ($lastErr). Pastikan akun punya akses xCloud/F2P & region didukung."
             prefs().edit()
                 .putString("oauth_token", accessToken)
                 .putString("gamertag", displayName)

@@ -234,6 +234,22 @@ class MainActivity : AppCompatActivity() {
             }
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                val u = request?.url?.toString()
+                if (u != null && inOAuthLoginMode && u.contains("access_token=")) {
+                    val tok = authManager.extractAccessTokenFromUrl(u)
+                    if (!tok.isNullOrBlank()) {
+                        inOAuthLoginMode = false
+                        view?.stopLoading()
+                        view?.loadUrl("about:blank")
+                        cookieBtn.visibility = View.GONE
+                        showNativeHomeShell(withBurst = false)
+                        handleOAuthTokenCaptured(tok)
+                        return true
+                    }
+                }
+                return super.shouldOverrideUrlLoading(view, request)
+            }
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 if (url != null && inOAuthLoginMode && url.contains("access_token=")) {
@@ -405,7 +421,7 @@ class MainActivity : AppCompatActivity() {
             override fun getSavedUaMode(): String = this@MainActivity.getSavedUaMode()
             override fun getAuthState(): XboxAuthState = authManager.loadState()
             override fun getRecentGameIds(): List<String> = emptyList()
-            override fun getAppVersion(): String = "8.0.0-alpha2"
+            override fun getAppVersion(): String = "8.0.0-alpha3"
         })
         root.addView(
             nativeShell.rootView,
@@ -2512,7 +2528,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-alpha2"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-alpha3"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -2543,7 +2559,7 @@ class MainActivity : AppCompatActivity() {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
                             setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-alpha2")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-alpha3")
                         }
                         try {
                             if (conn.responseCode in 200..299) return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -2553,7 +2569,7 @@ class MainActivity : AppCompatActivity() {
                     fun httpGetDataUrl(urlStr: String): String? {
                         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000; instanceFollowRedirects = true
-                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-alpha2")
+                            setRequestProperty("User-Agent", "xCloudSuite-Android/8.0.0-alpha3")
                         }
                         return try {
                             if (conn.responseCode in 200..299) {

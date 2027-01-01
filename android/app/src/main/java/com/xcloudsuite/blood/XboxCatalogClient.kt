@@ -175,7 +175,7 @@ class XboxCatalogClient(private val context: Context) {
 
     fun loadCachedCatalog(): List<XCloudGameItem> {
         val raw = context.getSharedPreferences(cachePrefs, Context.MODE_PRIVATE)
-            .getString("items_json", null) ?: return getCuratedFallbackCatalog()
+            .getString("items_json_v3", null) ?: return getCuratedFallbackCatalog()
         return try {
             val arr = JSONArray(raw)
             val list = mutableListOf<XCloudGameItem>()
@@ -233,8 +233,18 @@ class XboxCatalogClient(private val context: Context) {
                 val p = products.optJSONObject(i) ?: continue
                 val pid = p.optString("ProductId")
                 val lp = p.optJSONArray("LocalizedProperties")?.optJSONObject(0) ?: continue
+                val prodType = p.optString("ProductType", "").trim()
+                if (prodType.isNotBlank() && !prodType.equals("Game", ignoreCase = true)) continue
                 val title = lp.optString("ProductTitle").trim()
                 if (title.isBlank()) continue
+                val lowerTitle = title.lowercase()
+                val blocked = listOf(
+                    "pc manager", "gaming services", "xbox app", "companion",
+                    "runtime", "directx", "visual c++", "extension", "launcher",
+                    "soundtrack", "add-on", "dlc", "starter pack", "v-bucks",
+                    "currency", "coins", "bundle", "upgrade", "installer", "driver"
+                )
+                if (blocked.any { lowerTitle.contains(it) }) continue
                 val publisher = lp.optString("PublisherName", "Xbox").trim()
                 val props = p.optJSONObject("Properties")
                 val rawCat = props?.optString("Category", "").orEmpty()
@@ -331,7 +341,7 @@ class XboxCatalogClient(private val context: Context) {
         }
         context.getSharedPreferences(cachePrefs, Context.MODE_PRIVATE)
             .edit()
-            .putString("items_json", arr.toString())
+            .putString("items_json_v3", arr.toString())
             .commit()
     }
 
