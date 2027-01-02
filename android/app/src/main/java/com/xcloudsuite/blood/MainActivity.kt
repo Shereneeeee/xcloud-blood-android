@@ -86,6 +86,9 @@ class MainActivity : AppCompatActivity() {
     private var activeCustomStudio: CustomThemeStudio? = null
     private val reqPickCustomThemeMedia = 3099
     private var activeStreamTitleForRecord: String = "xCloud"
+    private var pendingRecordClient: XboxStreamClient? = null
+    private var pendingRecordFps: Int = 60
+    private var pendingRecordBitrate: Int = 12
     private lateinit var authManager: XboxAuthManager
     private lateinit var catalogClient: XboxCatalogClient
     private lateinit var nativeShell: NativeShellStage
@@ -1339,6 +1342,43 @@ class MainActivity : AppCompatActivity() {
             onScreenshot = {
                 takeNativeStreamScreenshot(renderer, game.title)
             },
+            onToggleRecord = {
+                if (ScreenRecorderHelper.isRecording) {
+                    val saved = client.stopCloudRecording()
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (saved != null) "Rekaman cloud disimpan: Movies/xCloudSuite/$saved" else "Rekaman cloud dihentikan",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    pendingRecordClient = client
+                    pendingRecordFps = cfg.recordFps
+                    pendingRecordBitrate = cfg.recordBitrateMbps
+                    activeStreamTitleForRecord = game.title
+                    panelRef?.closePanel()
+                    if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        val hasAudioPerm = androidx.core.content.ContextCompat.checkSelfPermission(
+                            this@MainActivity, android.Manifest.permission.RECORD_AUDIO
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (!hasAudioPerm) {
+                            androidx.core.app.ActivityCompat.requestPermissions(
+                                this@MainActivity,
+                                arrayOf(android.Manifest.permission.RECORD_AUDIO),
+                                ScreenRecorderHelper.REQ_RECORD_AUDIO_PERM
+                            )
+                        } else {
+                            ScreenRecorderHelper.requestAudioCapturePermission(this@MainActivity)
+                        }
+                    } else {
+                        val ok = client.startCloudRecording(cfg.recordFps, cfg.recordBitrateMbps, game.title)
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (ok) "● Merekam stream cloud (${cfg.recordFps} FPS • ${cfg.recordBitrateMbps} Mbps)" else "Stream video belum siap",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            },
             onOpenLogs = {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             },
@@ -1957,21 +1997,50 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == ScreenRecorderHelper.REQ_RECORD_AUDIO_PERM) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (granted && android.os.Build.VERSION.SDK_INT >= 29) {
+                ScreenRecorderHelper.requestAudioCapturePermission(this)
+            } else {
+                val c = pendingRecordClient ?: return
+                val ok = c.startCloudRecording(pendingRecordFps, pendingRecordBitrate, activeStreamTitleForRecord)
+                Toast.makeText(
+                    this,
+                    if (ok) "● Merekam stream cloud (video saja — izin audio ditolak)" else "Stream video belum siap",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != Activity.RESULT_OK) return
-        if (requestCode == ScreenRecorderHelper.REQ_SCREEN_RECORD && data != null) {
-            val s = StreamSettings.load(this, profilePrefsName())
-            val ok = ScreenRecorderHelper.startWithResult(
-                this, resultCode, data, s.recordFps, s.recordBitrateMbps, activeStreamTitleForRecord
-            )
-            Toast.makeText(
-                this,
-                if (ok) "● Merekam gameplay (${s.recordFps} FPS • ${s.recordBitrateMbps} Mbps)..." else "Gagal memulai rekaman layar",
-                Toast.LENGTH_SHORT
-            ).show()
+        if (requestCode == ScreenRecorderHelper.REQ_AUDIO_CAPTURE) {
+            val c = pendingRecordClient ?: return
+            pendingRecordClient = null
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                val ok = c.startCloudRecording(
+                    pendingRecordFps, pendingRecordBitrate, activeStreamTitleForRecord,
+                    projectionResultCode = resultCode, projectionData = data
+                )
+                Toast.makeText(
+                    this,
+                    if (ok) "● Merekam cloud + audio internal (${pendingRecordFps} FPS • ${pendingRecordBitrate} Mbps)" else "Stream video belum siap",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                val ok = c.startCloudRecording(pendingRecordFps, pendingRecordBitrate, activeStreamTitleForRecord)
+                Toast.makeText(
+                    this,
+                    if (ok) "● Merekam video cloud saja (tanpa audio)" else "Stream video belum siap",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
             return
         }
+        if (resultCode != Activity.RESULT_OK) return
         val uri = data?.data ?: return
 
         if (requestCode == reqPickAvatarExisting) {
@@ -3687,19 +3756,44 @@ class FluidAuroraView(context: Context) : View(context) {
 
     private var pausedForStream = false
     private var savedStageForResume = STAGE_PARTICLES
+    private var tickScheduled = false
+    private val tickRunnable = Runnable {
+        tickScheduled = false
+        if (running && !pausedForStream && visibility == View.VISIBLE) {
+            invalidate()
+        }
+    }
+
+    private fun scheduleNextFrame(delayMs: Long = 33L) {
+        if (!running || pausedForStream || visibility != View.VISIBLE) return
+        if (tickScheduled && delayMs > 0L) return
+        removeCallbacks(tickRunnable)
+        tickScheduled = true
+        if (delayMs <= 0L) {
+            post(tickRunnable)
+        } else {
+            postDelayed(tickRunnable, delayMs)
+        }
+    }
+
+    private fun cancelScheduledFrame() {
+        removeCallbacks(tickRunnable)
+        tickScheduled = false
+    }
 
     fun pauseForStream() {
         pausedForStream = true
         savedStageForResume = currentStageIndex()
         running = false
+        cancelScheduledFrame()
     }
 
     fun resumeFromStream() {
         pausedForStream = false
         lastFrameMs = 0L
-        if (!running) {
-            running = true
-            postInvalidate()
+        running = true
+        if (visibility == View.VISIBLE) {
+            scheduleNextFrame(0L)
         }
     }
 
@@ -3708,7 +3802,11 @@ class FluidAuroraView(context: Context) : View(context) {
     fun setCustomThemeConfig(cfg: CustomThemeConfig) {
         customCfg = cfg
         lastFrameMs = 0L
-        postInvalidate()
+        pausedForStream = false
+        if (visibility == View.VISIBLE) {
+            running = true
+            scheduleNextFrame(0L)
+        }
     }
     private val themePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val mangaBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -3743,7 +3841,7 @@ class FluidAuroraView(context: Context) : View(context) {
         pausedForStream = false
         if (visibility == View.VISIBLE) {
             running = true
-            postInvalidate()
+            scheduleNextFrame(0L)
         }
     }
     private fun fetchMangaImageBytes(url: String, cacheFile: java.io.File): ByteArray? {
@@ -3907,23 +4005,34 @@ class FluidAuroraView(context: Context) : View(context) {
         burstProgress = 0f
         burstAccent = convergeAccent
         targetParticleAlpha = 1f
-        particleAlpha = maxOf(particleAlpha, 0.85f)
+        particleAlpha = maxOf(particleAlpha, 0.88f)
         pausedForStream = false
         lastFrameMs = 0L
-        if (!running) {
-            running = true
-        }
-        postInvalidate()
+        running = true
+        if (visibility != View.VISIBLE) visibility = View.VISIBLE
+        alpha = 1f
+        invalidate()
+        scheduleNextFrame(0L)
     }
 
     fun triggerBurstToParticles(accentColor: Int) {
         if (!particlesInited) initParticles()
+        convergeActive = false
+        convergeBurstActive = false
+        convergeBurstTime = 0f
         burstAccent = accentColor
         burstProgress = 0f
         burstActive = true
         targetParticleAlpha = 1f
+        particleAlpha = maxOf(particleAlpha, 0.65f)
+        pausedForStream = false
+        lastFrameMs = 0L
         setStage(STAGE_PARTICLES, accentColor)
-        start()
+        running = true
+        if (visibility != View.VISIBLE) visibility = View.VISIBLE
+        alpha = 1f
+        invalidate()
+        scheduleNextFrame(0L)
     }
 
     fun setStage(stage: Int, accentColor: Int) {
@@ -3998,19 +4107,48 @@ class FluidAuroraView(context: Context) : View(context) {
     }
 
     fun start() {
-        if (running) return
+        pausedForStream = false
         running = true
-        lastFrameMs = SystemClock.uptimeMillis()
-        postInvalidateDelayed(33L)
+        if (lastFrameMs == 0L) lastFrameMs = SystemClock.uptimeMillis()
+        scheduleNextFrame(0L)
     }
 
     fun stop() {
         running = false
+        cancelScheduledFrame()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0 && running && !pausedForStream && visibility == View.VISIBLE) {
+            scheduleNextFrame(0L)
+        }
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility == View.VISIBLE && running && !pausedForStream) {
+            lastFrameMs = 0L
+            scheduleNextFrame(0L)
+        } else if (visibility != View.VISIBLE) {
+            cancelScheduledFrame()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == View.VISIBLE && running && !pausedForStream && this.visibility == View.VISIBLE) {
+            lastFrameMs = 0L
+            scheduleNextFrame(0L)
+        } else if (visibility != View.VISIBLE) {
+            cancelScheduledFrame()
+        }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         running = false
+        cancelScheduledFrame()
     }
 
     private fun lerp(cur: Float, tgt: Float, t: Float): Float = cur + (tgt - cur) * t
@@ -4019,10 +4157,15 @@ class FluidAuroraView(context: Context) : View(context) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
+        if (w <= 0f || h <= 0f) {
+            if (running && !pausedForStream && visibility == View.VISIBLE) {
+                scheduleNextFrame(33L)
+            }
+            return
+        }
 
         val now = SystemClock.uptimeMillis()
-        val dt = ((now - lastFrameMs).coerceIn(0L, 64L)) / 1000f
+        val dt = if (lastFrameMs <= 0L) 0.016f else ((now - lastFrameMs).coerceIn(1L, 64L)) / 1000f
         lastFrameMs = now
 
         val blend = (dt * 2.2f).coerceIn(0f, 1f)
@@ -4197,8 +4340,8 @@ class FluidAuroraView(context: Context) : View(context) {
             }
         }
 
-        if (running && !pausedForStream) {
-            postInvalidateDelayed(33L)
+        if (running && !pausedForStream && visibility == View.VISIBLE) {
+            scheduleNextFrame(33L)
         }
     }
 

@@ -1,6 +1,7 @@
 package com.xcloudsuite.blood
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
 import org.webrtc.audio.JavaAudioDeviceModule
@@ -1426,6 +1427,7 @@ class XboxStreamClient(
         }
 
         mainHandler.post {
+            try { ScreenRecorderHelper.stop(context) } catch (_: Exception) {}
             try { remoteVideoTrack?.removeSink(renderer) } catch (_: Exception) {}
             try { chatChannel?.close(); chatChannel?.dispose() } catch (_: Exception) {}
             try { controlChannel?.close(); controlChannel?.dispose() } catch (_: Exception) {}
@@ -1435,6 +1437,23 @@ class XboxStreamClient(
             peerConnection = null
             try { renderer.release() } catch (_: Exception) {}
         }
+    }
+
+
+    fun startCloudRecording(
+        fps: Int,
+        bitrateMbps: Int,
+        gameTitle: String,
+        projectionResultCode: Int? = null,
+        projectionData: Intent? = null
+    ): Boolean {
+        return ScreenRecorderHelper.startCloudStream(
+            context, remoteVideoTrack, fps, bitrateMbps, gameTitle, projectionResultCode, projectionData
+        )
+    }
+
+    fun stopCloudRecording(): String? {
+        return ScreenRecorderHelper.stop(context)
     }
 
     private fun emitStage(stage: String, detail: String) {

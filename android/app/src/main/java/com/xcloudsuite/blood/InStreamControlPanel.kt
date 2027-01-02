@@ -33,6 +33,7 @@ class InStreamControlPanel(
     private val onQuickButton: (Int) -> Unit,
     private val onSyncKeyframe: () -> Unit,
     private val onScreenshot: () -> Unit,
+    private val onToggleRecord: () -> Unit,
     private val onOpenLogs: () -> Unit,
     private val onFallbackWebView: () -> Unit,
     private val onExitStream: () -> Unit
@@ -454,24 +455,11 @@ class InStreamControlPanel(
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
             val recActive = ScreenRecorderHelper.isRecording
             r.addView(mkActionButton(
-                if (recActive) "■ Stop REC (${ScreenRecorderHelper.elapsedLabel()})" else "● Record",
+                if (recActive) "■ Stop (${ScreenRecorderHelper.elapsedLabel()})" else "● Rec Cloud",
                 if (recActive) "#66EF4444" else "#44DC2626"
             ) {
-                val act = context as? android.app.Activity
-                if (act != null) {
-                    if (ScreenRecorderHelper.isRecording) {
-                        val saved = ScreenRecorderHelper.stop(context)
-                        android.widget.Toast.makeText(
-                            context,
-                            if (saved != null) "Rekaman disimpan: Movies/xCloudSuite/$saved" else "Rekaman dihentikan",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
-                        renderBody()
-                    } else {
-                        onClose()
-                        ScreenRecorderHelper.requestStart(act)
-                    }
-                }
+                onToggleRecord()
+                renderBody()
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
             addView(r)
         }
