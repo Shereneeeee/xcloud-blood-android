@@ -638,19 +638,23 @@ class NativeTouchControllerView(
         return mask
     }
 
-    private fun axisToInt16(deltaPx: Float): Int {
+    private fun axisToInt16(deltaPx: Float, gain: Float = 1.0f): Int {
         val maxD = (stickRadius * 0.85f).coerceAtLeast(1f)
-        val norm = (deltaPx / maxD).coerceIn(-1f, 1f)
-        if (kotlin.math.abs(norm) < 0.08f) return 0
-        return (norm * 32767f).toInt().coerceIn(-32767, 32767)
+        val raw = (deltaPx / maxD).coerceIn(-1f, 1f)
+        val absR = kotlin.math.abs(raw)
+        if (absR < 0.06f) return 0
+        val rescaled = ((absR - 0.06f) / 0.94f) * (if (raw < 0f) -1f else 1f)
+        val boosted = (rescaled * gain).coerceIn(-1f, 1f)
+        return (boosted * 32767f).toInt().coerceIn(-32767, 32767)
     }
 
     private fun dispatchIfChanged(force: Boolean) {
         val mask = computeButtonsMask()
-        val lx = axisToInt16(leftStickDx)
-        val ly = -axisToInt16(leftStickDy)
-        val rx = axisToInt16(rightStickDx)
-        val ry = -axisToInt16(rightStickDy)
+        val lx = axisToInt16(leftStickDx, 1.0f)
+        val ly = -axisToInt16(leftStickDy, 1.0f)
+        val rx = axisToInt16(rightStickDx, 1.0f)
+        // Kompensasi sensitivitas vertikal kamera game & jangkauan jempol landscape
+        val ry = -axisToInt16(rightStickDy, 1.38f)
         val lt = if (pointerTriggers.values.any { it == 1 }) 65535 else 0
         val rt = if (pointerTriggers.values.any { it == 2 }) 65535 else 0
         if (!force && mask == lastMask && lx == lastLx && ly == lastLy && rx == lastRx && ry == lastRy && lt == lastLt && rt == lastRt) return

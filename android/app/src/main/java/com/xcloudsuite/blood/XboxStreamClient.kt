@@ -915,8 +915,8 @@ class XboxStreamClient(
 
     private fun mungeSdpOffer(rawSdp: String): String {
         val maxKbps = (streamSettings.maxBitrateMbps.coerceIn(8, 25)) * 1000
-        val startKbps = (maxKbps * 0.30).toInt().coerceIn(3000, 6000)
-        val minKbps = 1000
+        val startKbps = (maxKbps * 0.78).toInt().coerceIn(8000, 20000)
+        val minKbps = (maxKbps * 0.45).toInt().coerceIn(6000, 14000)
         val preferred = streamSettings.codec.lowercase()
 
         val lines = rawSdp.replace("\r\n", "\n").split("\n").toMutableList()
