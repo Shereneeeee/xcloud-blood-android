@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 
 /**
@@ -44,6 +45,8 @@ class InStreamControlPanel(
     private val tabBtns = mutableMapOf<String, TextView>()
     private val contentHost = FrameLayout(context)
     private var liveStatsRowTv: TextView? = null
+    private var panelScrollY: Int = 0
+    private var activePanelScroll: ScrollView? = null
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -56,9 +59,9 @@ class InStreamControlPanel(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.argb(242, 12, 16, 26))
+                setColor(Color.argb(246, 9, 13, 22))
                 cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.argb(95, 130, 175, 255))
+                setStroke(dp(1), Color.argb(72, 148, 184, 255))
             }
             setPadding(dp(18), dp(14), dp(18), dp(14))
         }
@@ -292,6 +295,67 @@ class InStreamControlPanel(
                 onUpdateSettings(currentSettings)
                 onAspectChanged(mode)
             }
+        }
+
+        buildSection(col, "Upscaling Engine & Sharpening (GPU Live)") {
+            val curEng = StreamEnhanceGlDrawer.normalizeEngine(currentSettings.upscaleMode)
+            addChipGroup(
+                this,
+                listOf(
+                    "off" to "Native",
+                    "cas" to "FidelityFX CAS",
+                    "rcas" to "FSR / RCAS",
+                    "bicubic" to "Bicubic",
+                    "anime4k" to "Anime4K-Lite"
+                ),
+                curEng
+            ) { eng ->
+                currentSettings = currentSettings.copy(upscaleMode = eng)
+                StreamEnhanceGlDrawer.applySettings(eng, currentSettings.sharpnessPercent)
+                onUpdateSettings(currentSettings)
+            }
+
+            val sHeader = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), dp(10), dp(2), dp(2))
+            }
+            sHeader.addView(TextView(context).apply {
+                text = "Sharpening"
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#FFD2E2F8"))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val sharpValTv = TextView(context).apply {
+                text = "${currentSettings.sharpnessPercent}%"
+                textSize = 11.5f
+                typeface = Typeface.MONOSPACE
+                setTextColor(Color.parseColor("#FF7DD3FC"))
+            }
+            sHeader.addView(sharpValTv)
+            addView(sHeader)
+
+            val sharpBar = SeekBar(context).apply {
+                max = 100
+                progress = currentSettings.sharpnessPercent.coerceIn(0, 100)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        sharpValTv.text = "$progress%"
+                        if (fromUser) {
+                            currentSettings = currentSettings.copy(sharpnessPercent = progress)
+                            StreamEnhanceGlDrawer.applySettings(currentSettings.upscaleMode, progress)
+                        }
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        onUpdateSettings(currentSettings)
+                    }
+                })
+            }
+            addView(sharpBar, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
         }
 
         buildSection(col, "Preset Warna & Filter") {

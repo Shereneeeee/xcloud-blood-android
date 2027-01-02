@@ -86,7 +86,7 @@ class CustomThemeStudio(
         }
         val titleCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         titleCol.addView(TextView(context).apply {
-            text = "Buat Tema Sendiri"
+            text = "Buat Tema Sendiri (WIP)"
             setTextColor(Color.WHITE)
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD

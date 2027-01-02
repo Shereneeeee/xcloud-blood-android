@@ -9,17 +9,15 @@ import java.nio.FloatBuffer
 
 /**
  * Custom public RendererCommon.GlDrawer untuk WebRTC SurfaceViewRenderer:
- * - RCAS-inspired 5-tap adaptive sharpening (0..100%)
- * - Edge-aware upscaling modes: "off", "balanced", "crisp", "ultra"
- * Menggunakan API publik org.webrtc (GlShader, GlUtil, RendererCommon.GlDrawer) — bebas akses package-private.
+ * Mendukung 5 engine GPU upscaling (off/cas/rcas/bicubic/anime4k) + smooth RCAS sharpening (0..100%).
  */
 class StreamEnhanceGlDrawer : RendererCommon.GlDrawer {
     private var currentShader: GlShader? = null
-    private var currentKind: Int = -1 // 0=OES, 1=RGB, 2=YUV
+    private var currentKind: Int = -1
     private var texMatrixLoc: Int = -1
     private var texelStepLoc: Int = -1
     private var sharpLoc: Int = -1
-    private var modeLoc: Int = -1
+    private var engineLoc: Int = -1
 
     private val posBuffer: FloatBuffer = GlUtil.createFloatBuffer(
         floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
@@ -33,14 +31,25 @@ class StreamEnhanceGlDrawer : RendererCommon.GlDrawer {
         var sharpnessStrength: Float = 0.40f
 
         @Volatile
-        var upscaleMode: Int = 1 // 0=off, 1=balanced, 2=crisp, 3=ultra
+        var upscaleEngine: Int = 1 // 0=off, 1=cas, 2=rcas, 3=bicubic, 4=anime4k
+
+        fun normalizeEngine(mode: String): String = when (mode.lowercase()) {
+            "off" -> "off"
+            "cas", "balanced" -> "cas"
+            "rcas", "crisp" -> "rcas"
+            "bicubic" -> "bicubic"
+            "anime4k", "ultra" -> "anime4k"
+            else -> "cas"
+        }
 
         fun applySettings(mode: String, sharpnessPercent: Int) {
             sharpnessStrength = (sharpnessPercent.coerceIn(0, 100) / 100f)
-            upscaleMode = when (mode.lowercase()) {
+            upscaleEngine = when (normalizeEngine(mode)) {
                 "off" -> 0
-                "crisp" -> 2
-                "ultra" -> 3
+                "cas" -> 1
+                "rcas" -> 2
+                "bicubic" -> 3
+                "anime4k" -> 4
                 else -> 1
             }
         }
@@ -83,30 +92,55 @@ class StreamEnhanceGlDrawer : RendererCommon.GlDrawer {
                 varying vec2 tc;
                 uniform vec2 u_texelStep;
                 uniform float u_sharpness;
-                uniform int u_upscaleMode;
+                uniform int u_engine;
                 $decl
                 void main() {
                   vec3 c = sampleTex(tc).rgb;
-                  float effSharp = u_sharpness;
-                  if (u_upscaleMode == 0 && effSharp <= 0.01) {
+                  float s = u_sharpness;
+                  if (u_engine == 0 && s <= 0.01) {
                     gl_FragColor = vec4(c, 1.0);
                     return;
                   }
-                  if (u_upscaleMode == 2) effSharp = max(effSharp, 0.45);
-                  else if (u_upscaleMode == 3) effSharp = max(effSharp, 0.72);
                   vec2 st = u_texelStep;
                   vec3 n = sampleTex(clamp(tc + vec2(0.0, -st.y), 0.0, 1.0)).rgb;
-                  vec3 s = sampleTex(clamp(tc + vec2(0.0,  st.y), 0.0, 1.0)).rgb;
+                  vec3 so = sampleTex(clamp(tc + vec2(0.0,  st.y), 0.0, 1.0)).rgb;
                   vec3 e = sampleTex(clamp(tc + vec2( st.x, 0.0), 0.0, 1.0)).rgb;
                   vec3 w = sampleTex(clamp(tc + vec2(-st.x, 0.0), 0.0, 1.0)).rgb;
-                  vec3 minN = min(min(n, s), min(e, w));
-                  vec3 maxN = max(max(n, s), max(e, w));
-                  vec3 avgN = (n + s + e + w) * 0.25;
-                  float gain = effSharp * (u_upscaleMode == 3 ? 1.55 : (u_upscaleMode == 2 ? 1.25 : 1.0));
-                  vec3 outC = clamp(c + (c - avgN) * gain, minN - 0.04, maxN + 0.04);
-                  if (u_upscaleMode == 3) {
-                    outC = clamp((outC - 0.5) * 1.05 + 0.5, 0.0, 1.0);
+                  vec3 minN = min(min(n, so), min(e, w));
+                  vec3 maxN = max(max(n, so), max(e, w));
+                  vec3 avgN = (n + so + e + w) * 0.25;
+                  vec3 outC = c;
+
+                  if (u_engine == 1) {
+                    // FidelityFX CAS: natural adaptive contrast sharpening
+                    float wCas = mix(0.0, -0.18, s);
+                    float norm = 1.0 / (1.0 + 4.0 * wCas);
+                    outC = clamp((c + (n + so + e + w) * wCas) * norm, minN - 0.02, maxN + 0.02);
+                  } else if (u_engine == 2) {
+                    // AMD FSR / RCAS: edge-aware lobe sharpening
+                    vec3 amp = clamp(min(minN, 1.0 - maxN) / max(maxN, vec3(0.001)), 0.0, 1.0);
+                    vec3 peak = sqrt(amp) * mix(0.25, 1.45, max(s, 0.25));
+                    outC = clamp(c + (c - avgN) * peak, minN - 0.03, maxN + 0.03);
+                  } else if (u_engine == 3) {
+                    // Bicubic Smooth: soft high-clarity detail lift
+                    vec3 nw = sampleTex(clamp(tc + vec2(-st.x, -st.y), 0.0, 1.0)).rgb;
+                    vec3 ne = sampleTex(clamp(tc + vec2( st.x, -st.y), 0.0, 1.0)).rgb;
+                    vec3 sw = sampleTex(clamp(tc + vec2(-st.x,  st.y), 0.0, 1.0)).rgb;
+                    vec3 se = sampleTex(clamp(tc + vec2( st.x,  st.y), 0.0, 1.0)).rgb;
+                    vec3 ring = (n + so + e + w) * 0.16 + (nw + ne + sw + se) * 0.09;
+                    outC = clamp(c + (c - ring) * (0.45 + s * 0.95), minN - 0.03, maxN + 0.03);
+                  } else if (u_engine == 4) {
+                    // Anime4K-Lite: crisp line thinning & vivid micro-contrast
+                    vec3 detail = c - avgN;
+                    float luma = dot(abs(detail), vec3(0.299, 0.587, 0.114));
+                    float boost = mix(0.55, 1.85, max(s, 0.3)) * (1.0 + luma * 1.4);
+                    outC = clamp(c + detail * boost, minN - 0.04, maxN + 0.04);
+                    outC = clamp((outC - 0.5) * 1.06 + 0.5, 0.0, 1.0);
+                  } else {
+                    // Off engine + manual sharpening only
+                    outC = clamp(c + (c - avgN) * (s * 1.25), minN - 0.03, maxN + 0.03);
                   }
+
                   gl_FragColor = vec4(outC, 1.0);
                 }
             """.trimIndent()
@@ -143,7 +177,7 @@ class StreamEnhanceGlDrawer : RendererCommon.GlDrawer {
             texMatrixLoc = sh.getUniformLocation("tex_mat")
             texelStepLoc = sh.getUniformLocation("u_texelStep")
             sharpLoc = sh.getUniformLocation("u_sharpness")
-            modeLoc = sh.getUniformLocation("u_upscaleMode")
+            engineLoc = sh.getUniformLocation("u_engine")
         }
         val sh = currentShader ?: return
         sh.useProgram()
@@ -152,7 +186,7 @@ class StreamEnhanceGlDrawer : RendererCommon.GlDrawer {
         val invH = 1.0f / frameHeight.coerceAtLeast(1).toFloat()
         GLES20.glUniform2f(texelStepLoc, invW, invH)
         GLES20.glUniform1f(sharpLoc, sharpnessStrength)
-        GLES20.glUniform1i(modeLoc, upscaleMode)
+        GLES20.glUniform1i(engineLoc, upscaleEngine)
         GLES20.glViewport(viewportX, viewportY, viewportWidth, viewportHeight)
     }
 

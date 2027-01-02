@@ -26,6 +26,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import java.util.Locale
 import kotlin.concurrent.thread
@@ -1172,7 +1173,7 @@ class NativeShellStage(
         val scroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             clipToPadding = false
-            isVerticalFadingEdgeEnabled = true
+            isVerticalFadingEdgeEnabled = false
             setFadingEdgeLength(dp(18))
         }
         val contentContainer = LinearLayout(context).apply {
@@ -1300,7 +1301,7 @@ class NativeShellStage(
                 isHorizontalScrollBarEnabled = false
                 clipToPadding = false
                 setPadding(dp(4), dp(2), dp(8), dp(4))
-                isHorizontalFadingEdgeEnabled = true
+                isHorizontalFadingEdgeEnabled = false
                 setFadingEdgeLength(dp(18))
             }
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1694,7 +1695,7 @@ class NativeShellStage(
         val scroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             clipToPadding = false
-            isVerticalFadingEdgeEnabled = true
+            isVerticalFadingEdgeEnabled = false
             setFadingEdgeLength(dp(16))
         }
         activeSettingsScroll = scroll
@@ -1726,7 +1727,7 @@ class NativeShellStage(
             }
             val studioTxt = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             studioTxt.addView(TextView(context).apply {
-                text = "✦  Buat Tema Sendiri (Studio Kustom)"
+                text = "✦  Buat Tema Sendiri (WIP)"
                 setTextColor(Color.WHITE)
                 textSize = 13.5f
                 typeface = Typeface.DEFAULT_BOLD
@@ -1767,12 +1768,13 @@ class NativeShellStage(
                 setOnClickListener {
                     val next = curCustom.copy(screenSaverEnabled = !curCustom.screenSaverEnabled)
                     CustomThemeConfig.save(context, next)
+                    settingsScrollY = scroll.scrollY
                     renderActiveTab(animate = false)
                 }
             }
             val ssTxt = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             ssTxt.addView(TextView(context).apply {
-                text = "Screen Saver (Tarik Bawah di Atas Beranda)"
+                text = "Screen Saver (WIP)"
                 setTextColor(Color.WHITE)
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
@@ -1809,7 +1811,7 @@ class NativeShellStage(
                 Triple("manga", "Manga 3-Row", "CSM • Vagabond • Berserk"),
                 Triple("cute", "Pastel Cute", "Hati & gelembung pastel"),
                 Triple("sakura", "Sakura Breeze", "Kelopak sakura malam bulan"),
-                Triple("custom", "Tema Kustom", "BG GIF/Foto + 64 preset buatanmu")
+                Triple("custom", "Tema Kustom (WIP)", "BG GIF/Foto + 64 preset")
             )
             var idx = 0
             while (idx < themes.size) {
@@ -2001,77 +2003,103 @@ class NativeShellStage(
         }
 
         // Group 2: Spoof Engine (Tizen HQ Native)
-        // Group: Upscaling & Sharpening (GPU Shader seperti WebView)
-        col.addView(buildSectionCard("Upscaling & Sharpening Streaming (GPU Shader)") {
+        // Group: Upscaling Engine & Sharpening Control Bar (GPU Shader)
+        col.addView(buildSectionCard("Upscaling Engine & Sharpening (GPU Live)") {
             addView(TextView(context).apply {
-                text = "Mode Upscaling"
+                text = "Engine Upscaling"
                 setTextColor(Color.parseColor("#FFD2E2F8"))
                 textSize = 11.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setPadding(0, 0, 0, dp(6))
             })
+            val curEng = StreamEnhanceGlDrawer.normalizeEngine(curSet.upscaleMode)
+            val engBtns = mutableMapOf<String, TextView>()
+            val engScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
             val uRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            val uModes = listOf("off" to "Off", "balanced" to "Balanced", "crisp" to "Crisp", "ultra" to "Ultra")
-            for ((idxU, pair) in uModes.withIndex()) {
-                val (mid, mlabel) = pair
-                val act = curSet.upscaleMode.equals(mid, ignoreCase = true)
-                uRow.addView(TextView(context).apply {
-                    text = mlabel
+            val engines = listOf(
+                "off" to "Native",
+                "cas" to "FidelityFX CAS",
+                "rcas" to "FSR / RCAS",
+                "bicubic" to "Bicubic Smooth",
+                "anime4k" to "Anime4K-Lite"
+            )
+            fun styleEngBtn(tv: TextView, active: Boolean) {
+                tv.setTextColor(if (active) Color.WHITE else Color.parseColor("#FF9FB4D2"))
+                tv.background = GradientDrawable().apply {
+                    setColor(if (active) accentClr else Color.parseColor("#22FFFFFF"))
+                    cornerRadius = dp(10).toFloat()
+                    setStroke(dp(1), Color.parseColor(if (active) "#99FFFFFF" else "#24FFFFFF"))
+                }
+            }
+            for ((idxU, pair) in engines.withIndex()) {
+                val (eid, elabel) = pair
+                val tv = TextView(context).apply {
+                    text = elabel
                     textSize = 11.5f
                     typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
-                    setTextColor(if (act) Color.WHITE else Color.parseColor("#FF9FB4D2"))
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                    background = GradientDrawable().apply {
-                        setColor(if (act) accentClr else Color.parseColor("#22FFFFFF"))
-                        cornerRadius = dp(10).toFloat()
-                        setStroke(dp(1), Color.parseColor(if (act) "#88FFFFFF" else "#24FFFFFF"))
-                    }
+                    setPadding(dp(14), dp(8), dp(14), dp(8))
                     setOnClickListener {
-                        callbacks.updateStreamSettings(curSet.copy(upscaleMode = mid))
-                        renderActiveTab(animate = false)
+                        val latest = callbacks.getStreamSettings()
+                        val next = latest.copy(upscaleMode = eid)
+                        callbacks.updateStreamSettings(next)
+                        for ((k, btn) in engBtns) styleEngBtn(btn, k == eid)
                     }
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idxU > 0) leftMargin = dp(6)
-                })
+                }
+                styleEngBtn(tv, curEng == eid)
+                engBtns[eid] = tv
+                uRow.addView(tv, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (idxU > 0) leftMargin = dp(7) })
             }
-            addView(uRow, LinearLayout.LayoutParams(
+            engScroll.addView(uRow)
+            addView(engScroll, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) })
+            ).apply { bottomMargin = dp(12) })
 
-            addView(TextView(context).apply {
-                text = "Sharpening (RCAS): ${curSet.sharpnessPercent}%"
+            val sHdr = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), 0, dp(2), dp(2))
+            }
+            sHdr.addView(TextView(context).apply {
+                text = "Sharpening"
                 setTextColor(Color.parseColor("#FFD2E2F8"))
                 textSize = 11.5f
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding(0, 0, 0, dp(6))
-            })
-            val sRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            val sVals = listOf(0, 25, 45, 70, 100)
-            for ((idxS, valPct) in sVals.withIndex()) {
-                val act = (curSet.sharpnessPercent == valPct)
-                sRow.addView(TextView(context).apply {
-                    text = "$valPct%"
-                    textSize = 11f
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    setTextColor(if (act) Color.WHITE else Color.parseColor("#FF9FB4D2"))
-                    setPadding(dp(8), dp(7), dp(8), dp(7))
-                    background = GradientDrawable().apply {
-                        setColor(if (act) accentClr else Color.parseColor("#22FFFFFF"))
-                        cornerRadius = dp(10).toFloat()
-                        setStroke(dp(1), Color.parseColor(if (act) "#88FFFFFF" else "#24FFFFFF"))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val sValTv = TextView(context).apply {
+                text = "${curSet.sharpnessPercent}%"
+                setTextColor(Color.parseColor("#FF7DD3FC"))
+                textSize = 12f
+                typeface = Typeface.MONOSPACE
+            }
+            sHdr.addView(sValTv)
+            addView(sHdr)
+
+            val sharpSeek = SeekBar(context).apply {
+                max = 100
+                progress = curSet.sharpnessPercent.coerceIn(0, 100)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        sValTv.text = "$progress%"
+                        if (fromUser) {
+                            StreamEnhanceGlDrawer.applySettings(
+                                callbacks.getStreamSettings().upscaleMode,
+                                progress
+                            )
+                        }
                     }
-                    setOnClickListener {
-                        callbacks.updateStreamSettings(curSet.copy(sharpnessPercent = valPct))
-                        renderActiveTab(animate = false)
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        val latest = callbacks.getStreamSettings()
+                        callbacks.updateStreamSettings(latest.copy(sharpnessPercent = progress))
                     }
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idxS > 0) leftMargin = dp(5)
                 })
             }
-            addView(sRow, LinearLayout.LayoutParams(
+            addView(sharpSeek, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
@@ -2219,7 +2247,7 @@ class NativeShellStage(
         val scroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             clipToPadding = false
-            isVerticalFadingEdgeEnabled = true
+            isVerticalFadingEdgeEnabled = false
             setFadingEdgeLength(dp(16))
         }
         val col = LinearLayout(context).apply {
