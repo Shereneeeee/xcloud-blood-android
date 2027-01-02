@@ -85,6 +85,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var customBgDimView: View
     private var activeCustomStudio: CustomThemeStudio? = null
     private val reqPickCustomThemeMedia = 3099
+    private var activeStreamTitleForRecord: String = "xCloud"
     private lateinit var authManager: XboxAuthManager
     private lateinit var catalogClient: XboxCatalogClient
     private lateinit var nativeShell: NativeShellStage
@@ -559,7 +560,7 @@ class MainActivity : AppCompatActivity() {
             override fun onOpenDebugLogs() {
                 AppLogger.showLogViewerDialog(this@MainActivity)
             }
-            override fun getAppVersion(): String = "8.0.0-beta39"
+            override fun getAppVersion(): String = "8.0.0-beta40"
             override fun getStreamSettings(): StreamSettings = StreamSettings.load(this@MainActivity, profilePrefsName())
             override fun updateStreamSettings(settings: StreamSettings) {
                 StreamSettings.save(this@MainActivity, profilePrefsName(), settings)
@@ -801,7 +802,12 @@ class MainActivity : AppCompatActivity() {
 
         fluidBgView.alpha = 1f
         fluidBgView.visibility = View.VISIBLE
-        fluidBgView.start()
+        fluidBgView.resumeFromStream()
+        try {
+            val s = StreamSettings.load(this@MainActivity, profilePrefsName())
+            val c = CustomThemeConfig.load(this@MainActivity)
+            refreshCustomThemeBackground(s.appTheme, c)
+        } catch (_: Exception) {}
 
         if (withBurst) {
             fluidBgView.triggerBurstToParticles(accentColor)
@@ -1176,14 +1182,23 @@ class MainActivity : AppCompatActivity() {
                     if (cfg.showStatsHud) statsHudTv.visibility = View.VISIBLE
 
                     // Ledakkan partikel FluidAuroraView keluar & fade out overlay loading
+                    activeStreamTitleForRecord = game.title
                     fluidBgView.triggerConvergeBurstOut()
-                    launchOverlay.completeAndFadeOut {
-                        fluidBgView.animate().alpha(0f).setDuration(380L).withEndAction {
-                            fluidBgView.stop()
-                            fluidBgView.visibility = View.GONE
-                            fluidBgView.alpha = 1f
-                        }.start()
-                    }
+                    // Beri waktu 420ms agar ledakan shockwave & partikel terlihat penuh sebelum masuk stream
+                    fluidBgView.postDelayed({
+                        launchOverlay.completeAndFadeOut {
+                            fluidBgView.animate().alpha(0f).setDuration(340L).withEndAction {
+                                fluidBgView.pauseForStream()
+                                fluidBgView.visibility = View.GONE
+                                fluidBgView.alpha = 1f
+                                try {
+                                    (customBgImageView.drawable as? android.graphics.drawable.AnimatedImageDrawable)?.stop()
+                                    customBgImageView.visibility = View.GONE
+                                    customBgDimView.visibility = View.GONE
+                                } catch (_: Exception) {}
+                            }.start()
+                        }
+                    }, 420L)
                 }
 
                 override fun onStreamFailed(reason: String) {
@@ -1945,6 +1960,18 @@ class MainActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != Activity.RESULT_OK) return
+        if (requestCode == ScreenRecorderHelper.REQ_SCREEN_RECORD && data != null) {
+            val s = StreamSettings.load(this, profilePrefsName())
+            val ok = ScreenRecorderHelper.startWithResult(
+                this, resultCode, data, s.recordFps, s.recordBitrateMbps, activeStreamTitleForRecord
+            )
+            Toast.makeText(
+                this,
+                if (ok) "● Merekam gameplay (${s.recordFps} FPS • ${s.recordBitrateMbps} Mbps)..." else "Gagal memulai rekaman layar",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         val uri = data?.data ?: return
 
         if (requestCode == reqPickAvatarExisting) {
@@ -3469,6 +3496,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        try { ScreenRecorderHelper.stop(this) } catch (_: Exception) {}
         try { activeStreamClient?.stop() } catch (_: Exception) {}
         activeStreamClient = null
         if (isFinishing) { try { WebRtcEngine.shutdown() } catch (_: Exception) {} }
@@ -3513,7 +3541,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge(private val ctx: Context) {
-        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta39"
+        @JavascriptInterface fun getAppVersion(): String = "8.0.0-beta40"
         @JavascriptInterface fun getProfileName(): String = activeProfileName
         @JavascriptInterface fun openProfilePicker() {
             runOnUiThread {
@@ -3657,9 +3685,30 @@ class FluidAuroraView(context: Context) : View(context) {
     private val customRenderer = CustomThemeRenderer()
     private var customAccentColor: Int = Color.parseColor("#3B82F6")
 
+    private var pausedForStream = false
+    private var savedStageForResume = STAGE_PARTICLES
+
+    fun pauseForStream() {
+        pausedForStream = true
+        savedStageForResume = currentStageIndex()
+        running = false
+    }
+
+    fun resumeFromStream() {
+        pausedForStream = false
+        lastFrameMs = 0L
+        if (!running) {
+            running = true
+            postInvalidate()
+        }
+    }
+
+    private fun currentStageIndex(): Int = if (convergeActive) STAGE_PARTICLES else STAGE_PICKER
+
     fun setCustomThemeConfig(cfg: CustomThemeConfig) {
         customCfg = cfg
-        invalidate()
+        lastFrameMs = 0L
+        postInvalidate()
     }
     private val themePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val mangaBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -3689,11 +3738,14 @@ class FluidAuroraView(context: Context) : View(context) {
     private val inkEdgePath = Path()
 
     fun setThemeMode(mode: String) {
-        themeMode = mode.lowercase()
-        if (themeMode == "manga") ensureMangaPanelsLoaded()
-        invalidate()
+        themeMode = mode.ifBlank { "aurora" }
+        lastFrameMs = 0L
+        pausedForStream = false
+        if (visibility == View.VISIBLE) {
+            running = true
+            postInvalidate()
+        }
     }
-
     private fun fetchMangaImageBytes(url: String, cacheFile: java.io.File): ByteArray? {
         if (cacheFile.exists() && cacheFile.length() > 1024L) {
             return try { cacheFile.readBytes() } catch (_: Exception) { null }
@@ -3848,8 +3900,20 @@ class FluidAuroraView(context: Context) : View(context) {
     }
 
     fun triggerConvergeBurstOut() {
+        if (!particlesInited) initParticles()
         convergeBurstActive = true
         convergeBurstTime = 0f
+        burstActive = true
+        burstProgress = 0f
+        burstAccent = convergeAccent
+        targetParticleAlpha = 1f
+        particleAlpha = maxOf(particleAlpha, 0.85f)
+        pausedForStream = false
+        lastFrameMs = 0L
+        if (!running) {
+            running = true
+        }
+        postInvalidate()
     }
 
     fun triggerBurstToParticles(accentColor: Int) {
@@ -4133,7 +4197,7 @@ class FluidAuroraView(context: Context) : View(context) {
             }
         }
 
-        if (running) {
+        if (running && !pausedForStream) {
             postInvalidateDelayed(33L)
         }
     }

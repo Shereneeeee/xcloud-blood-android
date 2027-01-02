@@ -358,6 +358,61 @@ class InStreamControlPanel(
             ))
         }
 
+        buildSection(col, "Native Screen Record (MP4)") {
+            val fpsHdr = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            fpsHdr.addView(TextView(context).apply {
+                text = "FPS Rekam"
+                textSize = 11.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#FFD2E2F8"))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val fpsVal = TextView(context).apply {
+                text = "${currentSettings.recordFps} FPS"
+                textSize = 11.5f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#FF7DD3FC"))
+            }
+            fpsHdr.addView(fpsVal)
+            addView(fpsHdr)
+            addView(SeekBar(context).apply {
+                max = 30
+                progress = (currentSettings.recordFps - 30).coerceIn(0, 30)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                        val v = 30 + p
+                        fpsVal.text = "$v FPS"
+                        if (fromUser) currentSettings = currentSettings.copy(recordFps = v)
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) { onUpdateSettings(currentSettings) }
+                })
+            })
+
+            val brHdr = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, 0)
+            }
+            brHdr.addView(TextView(context).apply {
+                text = "Bitrate Rekam"
+                textSize = 11.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#FFD2E2F8"))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val brVal = TextView(context).apply {
+                text = "${currentSettings.recordBitrateMbps} Mbps"
+                textSize = 11.5f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#FF7DD3FC"))
+            }
+            brHdr.addView(brVal)
+            addView(brHdr)
+            addView(SeekBar(context).apply {
+                max = 21
+                progress = (currentSettings.recordBitrateMbps - 4).coerceIn(0, 21)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                        val v = 4 + p
+                        brVal.text = "$v Mbps"
+                        if (fromUser) currentSettings = currentSettings.copy(recordBitrateMbps = v)
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) { onUpdateSettings(currentSettings) }
+                })
+            })
+        }
+
         buildSection(col, "Preset Warna & Filter") {
             addChipGroup(
                 this,
@@ -396,6 +451,27 @@ class InStreamControlPanel(
             r.addView(mkActionButton("Screenshot", "#448B5CF6") {
                 onClose()
                 onScreenshot()
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+            val recActive = ScreenRecorderHelper.isRecording
+            r.addView(mkActionButton(
+                if (recActive) "■ Stop REC (${ScreenRecorderHelper.elapsedLabel()})" else "● Record",
+                if (recActive) "#66EF4444" else "#44DC2626"
+            ) {
+                val act = context as? android.app.Activity
+                if (act != null) {
+                    if (ScreenRecorderHelper.isRecording) {
+                        val saved = ScreenRecorderHelper.stop(context)
+                        android.widget.Toast.makeText(
+                            context,
+                            if (saved != null) "Rekaman disimpan: Movies/xCloudSuite/$saved" else "Rekaman dihentikan",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                        renderBody()
+                    } else {
+                        onClose()
+                        ScreenRecorderHelper.requestStart(act)
+                    }
+                }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
             addView(r)
         }

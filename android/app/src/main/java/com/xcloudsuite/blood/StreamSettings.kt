@@ -27,6 +27,8 @@ data class StreamSettings(
     val colorPreset: String = "normal",
     val upscaleMode: String = "balanced",
     val sharpnessPercent: Int = 40,
+    val recordFps: Int = 60,
+    val recordBitrateMbps: Int = 12,
     val dynamicAnalog: Boolean = false,
     val touchLayoutJson: String = ""
 ) {
@@ -204,6 +206,8 @@ data class StreamSettings(
         private const val KEY_APP_THEME = "app_theme_mode"
         private const val KEY_UPSCALE = "stream_upscale_mode"
         private const val KEY_SHARP = "stream_sharpness_pct"
+        private const val KEY_REC_FPS = "stream_record_fps"
+        private const val KEY_REC_BR = "stream_record_bitrate_mbps"
 
         fun load(context: Context, prefsName: String): StreamSettings {
             val sp = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
@@ -226,6 +230,8 @@ data class StreamSettings(
                 colorPreset = sp.getString(KEY_COLOR, "normal") ?: "normal",
                 upscaleMode = sp.getString(KEY_UPSCALE, "balanced") ?: "balanced",
                 sharpnessPercent = sp.getInt(KEY_SHARP, 40).coerceIn(0, 100),
+                recordFps = sp.getInt(KEY_REC_FPS, 60).coerceIn(30, 60),
+                recordBitrateMbps = sp.getInt(KEY_REC_BR, 12).coerceIn(4, 25),
                 dynamicAnalog = sp.getBoolean(KEY_DYN_ANALOG, false),
                 touchLayoutJson = sp.getString(KEY_TOUCH_LAYOUT, "") ?: ""
             )
@@ -251,6 +257,8 @@ data class StreamSettings(
                 putString(KEY_COLOR, s.colorPreset)
                 putString(KEY_UPSCALE, s.upscaleMode)
                 putInt(KEY_SHARP, s.sharpnessPercent.coerceIn(0, 100))
+                putInt(KEY_REC_FPS, s.recordFps.coerceIn(30, 60))
+                putInt(KEY_REC_BR, s.recordBitrateMbps.coerceIn(4, 25))
                 putBoolean(KEY_DYN_ANALOG, s.dynamicAnalog)
                 putString(KEY_TOUCH_LAYOUT, s.touchLayoutJson)
             }.apply()

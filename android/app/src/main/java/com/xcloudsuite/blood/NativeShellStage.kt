@@ -2102,7 +2102,63 @@ class NativeShellStage(
             addView(sharpSeek, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
+            ).apply { bottomMargin = dp(10) })
+
+            val rfHdr = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            rfHdr.addView(TextView(context).apply {
+                text = "Record FPS (Native MP4)"
+                setTextColor(Color.parseColor("#FFD2E2F8"))
+                textSize = 11.5f; typeface = Typeface.DEFAULT_BOLD
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val rfVal = TextView(context).apply {
+                text = "${curSet.recordFps} FPS"
+                setTextColor(Color.parseColor("#FF7DD3FC"))
+                textSize = 11.5f; typeface = Typeface.MONOSPACE
+            }
+            rfHdr.addView(rfVal)
+            addView(rfHdr)
+            addView(SeekBar(context).apply {
+                max = 30
+                progress = (curSet.recordFps - 30).coerceIn(0, 30)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                        rfVal.text = "${30 + p} FPS"
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {
+                        val latest = callbacks.getStreamSettings()
+                        callbacks.updateStreamSettings(latest.copy(recordFps = 30 + progress))
+                    }
+                })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+
+            val rbHdr = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            rbHdr.addView(TextView(context).apply {
+                text = "Record Bitrate (Native MP4)"
+                setTextColor(Color.parseColor("#FFD2E2F8"))
+                textSize = 11.5f; typeface = Typeface.DEFAULT_BOLD
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val rbVal = TextView(context).apply {
+                text = "${curSet.recordBitrateMbps} Mbps"
+                setTextColor(Color.parseColor("#FF7DD3FC"))
+                textSize = 11.5f; typeface = Typeface.MONOSPACE
+            }
+            rbHdr.addView(rbVal)
+            addView(rbHdr)
+            addView(SeekBar(context).apply {
+                max = 21
+                progress = (curSet.recordBitrateMbps - 4).coerceIn(0, 21)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                        rbVal.text = "${4 + p} Mbps"
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {
+                        val latest = callbacks.getStreamSettings()
+                        callbacks.updateStreamSettings(latest.copy(recordBitrateMbps = 4 + progress))
+                    }
+                })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         })
 
         col.addView(buildSectionCard("Spoof Perangkat & Kualitas Native (Aktif Langsung)") {
